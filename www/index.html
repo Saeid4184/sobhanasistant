@@ -655,6 +655,36 @@ document.addEventListener("change",async e=>{
   const m=S.machines.find(x=>x.id===el.dataset.mapn); if(!m) return;
   await save("machines",Object.assign({},m,{mapName:el.value.trim()}));
 });
+/* افزودن و برداشتن دستگاه، از خود کارت نقشه */
+document.addEventListener("click",async e=>{
+  const b=e.target&&e.target.closest&&e.target.closest("[data-gpsadd],[data-gpsaddgo],[data-gpsoff],[data-gpshide],[data-gpsshow]"); if(!b) return;
+  if(!can("set")) return alert("برای این کار دسترسی تنظیمات لازم است.");
+  if(b.dataset.gpsadd!==undefined){ gpsAddModal(b.dataset.gpsadd); return; }
+  if(b.dataset.gpsaddgo!==undefined){
+    const code=b.dataset.gpsaddgo, nm=gv("gaN").trim();
+    if(!nm) return alert("نام دستگاه را بنویس.");
+    if(S.machines.some(m=>m.name.trim()===nm)) return alert("دستگاهی با همین نام هست.");
+    const mc={id:uid(),name:nm,type:gv("gaT"),code:toEn(gv("gaC")).trim(),mapName:gv("gaM").trim(),
+      gpsCode:String(code),status:"آماده‌به‌کار",added:todayISO(),src:"gps"};
+    await save("machines",mc); modalClose(); render();
+    alert("«"+nm+"» اضافه شد و به ردیاب "+code+" وصل شد."); return; }
+  if(b.dataset.gpsoff!==undefined){
+    const m=S.machines.find(x=>x.id===b.dataset.gpsoff); if(!m) return;
+    /* دستگاه پاک نمی‌شود: یا پیوندش با ردیاب باز می‌شود یا غیرفعال می‌شود.
+       حذف واقعی سابقه‌ی سرویس و خرابی را بی‌صاحب می‌کند. */
+    const code=gcode(m);
+    const k=prompt("«"+m.name+"» چه شود؟\n۱ = پیوندش با ردیاب باز شود (دستگاه می‌ماند، نقطه‌اش بی‌صاحب می‌شود)\n۲ = کلاً غیرفعال شود\n۳ = این ردیاب هم از نقشه پنهان شود\nهر چیز دیگر = انصراف","1");
+    if(k==="1"){ await save("machines",Object.assign({},m,{gpsCode:"",gpsNone:true}));
+      alert("«"+m.name+"» از نقشه برداشته شد. سابقه‌اش دست‌نخورده است."); }
+    else if(k==="2"){ if(!confirm("«"+m.name+"» غیرفعال شود؟ در آمارهای تازه نمی‌آید ولی سابقه‌اش می‌ماند.")) return;
+      await save("machines",Object.assign({},m,{status:"غیرفعال",gpsCode:"",gpsNone:true})); }
+    else if(k==="3"){ await save("machines",Object.assign({},m,{gpsCode:"",gpsNone:true}));
+      if(code) LS.set("gpsHide",[...new Set(gpsHidden().concat([String(code)]))]);
+      render(); alert("«"+m.name+"» و ردیابش دیگر روی نقشه نمی‌آیند. از همان کارت می‌توانی برشان گردانی."); }
+    return; }
+  if(b.dataset.gpshide!==undefined){ LS.set("gpsHide",[...new Set(gpsHidden().concat([String(b.dataset.gpshide)]))]); render(); return; }
+  if(b.dataset.gpsshow!==undefined){ LS.set("gpsHide",gpsHidden().filter(c=>c!==String(b.dataset.gpsshow))); render(); return; }
+});
 
 /* اشاره‌گرهای تک‌درگاه و خروجی‌ها */
 document.addEventListener("click",async e=>{
@@ -872,7 +902,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.0.54";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="1.0.55";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck"];
 const S={sheets:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -1322,10 +1352,21 @@ function watchDrivers(day){
    ${groups.map(g=>`<div style="margin-top:9px"><div class="m" style="font-weight:700;color:${g.s.c}">${esc(g.s.name)} (${fa(g.ms.length)})</div>
      ${g.ms.map(row).join("")}</div>`).join("")||`<div class="note">دستگاهی ثبت نشده.</div>`}</div>`;}
 
+/* ---------- دامنه‌ی دید روی نقشه ----------
+   فهرست ردیاب‌ها از سرور می‌آید، نه از S.machines، پس scoped() به آن دست نمی‌زند
+   و سرشوفر کل ناوگان را روی نقشه می‌دید. اینجا همان مرز اعمال می‌شود:
+   هنگام رندر، S.machines خودش فیلتر شده است، پس هر ردیابی که صاحبش در آن
+   فهرست نباشد کنار گذاشته می‌شود. ردیاب بی‌صاحب هم فقط برای دامنه‌ی کامل. */
+const gpsFull=()=>!ME||(RLU().secs==="*"&&!ownR());
+/* ردیاب‌هایی که کاربر خواسته اصلاً روی نقشه نیایند (ردیاب فروخته‌شده، تکراری، یا بیرون از ناوگان) */
+const gpsHidden=()=>LS.get("gpsHide",[])||[];
+const gpsSeen=D=>{ const H=gpsHidden();
+  const L=(D||[]).filter(d=>H.indexOf(String(d.code))<0);
+  return gpsFull()?L:L.filter(d=>!!gpsMach(d.code)); };
 /* ===== نظارت: مکان دقیق هر دستگاه، با ویرایش نام نمایشی ===== */
 function watchPlaces(){
   if(!gps.st) return "";
-  const D=[...gps.st.devices].sort((a,b)=>(b.state==="در حرکت")-(a.state==="در حرکت"));
+  const D=gpsSeen(gps.st.devices).slice().sort((a,b)=>(b.state==="در حرکت")-(a.state==="در حرکت"));
   return `<div class="card"><h3>مکان دقیق دستگاه‌ها (${fa(D.length)})</h3>
    <div class="note">نام نمایشی روی نقشه را همین‌جا عوض کن. خالی بگذاری، نام خود دستگاه نشان داده می‌شود.</div>
    ${D.map(d=>{const m=gpsMach(d.code);
@@ -1333,11 +1374,26 @@ function watchPlaces(){
        <span class="tag ${d.state==="در حرکت"?"ok":d.state==="آفلاین"?"due":""}">${esc(d.state)}</span>${d.inPlant?'<span class="tag">در کارخانه</span>':""}</div>
       <div class="m">${d.inPlant?"داخل محدوده کارخانه":`${f1(d.dist/1000)} کیلومتر از کارخانه`}${d.state==="در حرکت"?` • ${fa(d.s)} کیلومتر بر ساعت`:""}${d.lastData?` • آخرین داده ${esc(d.lastData)}`:""}</div>
       <div class="m" dir="ltr">${esc(String(d.la).slice(0,9))}, ${esc(String(d.lo).slice(0,9))}</div>
-      ${m?`<div class="row" style="margin-top:6px;align-items:center"><input data-mapn="${m.id}" value="${esc(m.mapName||"")}" placeholder="نام نمایشی" style="max-width:170px">
+      ${m?`<div class="row" style="margin-top:6px;align-items:center">${can("set")?`<input data-mapn="${m.id}" value="${esc(m.mapName||"")}" placeholder="نام نمایشی" style="max-width:170px">`:""}
         <button class="ghost" data-selm="${m.id}">مشخصات</button>
-        <a class="chip" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.la},${d.lo}">نقشه</a></div>`
-       :`<div class="row" style="margin-top:6px"><span class="note">این ردیاب به دستگاهی وصل نشده.</span>
-        <a class="chip" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.la},${d.lo}">نقشه</a></div>`}</div>`;}).join("")}</div>`;}
+        <a class="chip" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.la},${d.lo}">نقشه</a>
+        ${can("set")?`<button class="ghost" data-gpsoff="${m.id}">برداشتن از نقشه</button>`:""}</div>`
+       :`<div class="row" style="margin-top:6px;align-items:center"><span class="note">این ردیاب به دستگاهی وصل نشده.</span>
+        <a class="chip" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${d.la},${d.lo}">نقشه</a>
+        ${can("set")?`<button class="primary" data-gpsadd="${esc(String(d.code))}">افزودن به ماشین‌آلات</button><button class="ghost" data-gpshide="${esc(String(d.code))}">پنهان کن</button>`:""}</div>`}</div>`;}).join("")}
+   ${can("set")&&gpsHidden().length?`<details style="margin-top:8px"><summary>${fa(gpsHidden().length)} ردیاب پنهان‌شده</summary>${gpsHidden().map(c=>`<div class="item"><div class="t" dir="ltr" style="text-align:right">${esc(c)}</div><div class="row" style="margin-top:6px"><button class="ghost" data-gpsshow="${esc(c)}">برگرداندن به نقشه</button></div></div>`).join("")}</details>`:""}
+   ${can("set")&&gpsFull()?'<div class="note" style="margin-top:6px">«برداشتن از نقشه» دستگاه را حذف نمی‌کند؛ فقط پیوندش با ردیاب را باز می‌کند یا غیرفعالش می‌کند. سابقه‌اش سر جایش می‌ماند.</div>':""}</div>`;}
+/* افزودن دستگاهی که ردیابش روی نقشه هست ولی در بانک ماشین‌آلات نیست */
+function gpsAddModal(code){ const d=(gps.st&&gps.st.devices||[]).find(x=>String(x.code)===String(code)); if(!d) return;
+  const TY=[...new Set(S.machines.map(m=>m.type).concat(TRIP_TYPES,["کشنده","بچینگ"]))].filter(Boolean);
+  showModal(`<div class="tdform"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">افزودن دستگاه تازه</h3><button class="ghost" data-jdclose="1">✕</button></div>
+   <div class="m">ردیاب <b dir="ltr">${esc(String(d.code))}</b>${d.plate?" • پلاک پنل: "+esc(d.plate):""}${d.name?" • "+esc(d.name):""}</div>
+   <label>نام دستگاه</label><input id="gaN" value="${esc(d.name||d.plate||"")}" placeholder="مثلاً کمپرسی آمیکو ۷">
+   <div class="grid2"><div><label>نوع</label><select id="gaT">${TY.map(x=>`<option>${esc(x)}</option>`).join("")}</select></div>
+    <div><label>کد / پلاک</label><input id="gaC" dir="ltr" value="${esc(d.plate||String(d.code))}"></div></div>
+   <label>نام نمایشی روی نقشه (اختیاری)</label><input id="gaM" placeholder="خالی = همان نام دستگاه">
+   <div class="note">این ردیاب به همین دستگاه وصل می‌شود. هر چیز دیگری را بعداً از تب ماشین‌آلات کامل کن.</div>
+   <div class="row" style="margin-top:9px"><button class="primary" data-gpsaddgo="${esc(String(d.code))}">افزودن</button><button class="ghost" data-jdclose="1">انصراف</button></div></div>`); }
 
 /* ===== تک‌درگاه ورود =====
    هر گزارشی که از بیرون می‌رسد فقط از «عملکرد ← گزارشات دریافتی» وارد
@@ -1695,7 +1751,7 @@ function gmapDraw(){ const el=document.getElementById("gmap"), st=gps.st; if(!el
   const ring=(la,lo,r,col,lab)=>{const [x,y]=px(la,lo), R=Math.max(5,r/mpp); return `<div style="position:absolute;left:${x-R}px;top:${y-R}px;width:${2*R}px;height:${2*R}px;border-radius:50%;border:2px solid ${col};background:${col}22;pointer-events:none"></div><div style="position:absolute;left:${x+R+3}px;top:${y-8}px;font-size:11px;font-weight:700;color:${col};text-shadow:0 0 3px #fff,0 0 3px #fff;white-space:nowrap;pointer-events:none">${esc(lab)}</div>`;};
   h+=ring(st.plant.lat,st.plant.lon,st.plant.r,"#2563eb","کارخانه");
   (st.zones||[]).forEach(q=>{h+=ring(q.lat,q.lon,q.r,q.kind==="mine"?"#b45309":q.kind==="fuel"?"#dc2626":"#7c3aed",q.name);});
-  [...st.devices].sort((a,b)=>(a.state==="در حرکت")-(b.state==="در حرکت")).forEach(d=>{ const [x,y]=px(d.la,d.lo); if(x<-20||y<-20||x>W+20||y>H+20) return;
+  gpsSeen(st.devices).slice().sort((a,b)=>(a.state==="در حرکت")-(b.state==="در حرکت")).forEach(d=>{ const [x,y]=px(d.la,d.lo); if(x<-20||y<-20||x>W+20||y>H+20) return;
     const k=gKey(d), on=gmap.sel===k, col=d.state==="در حرکت"?"#16a34a":d.state==="آفلاین"?"#9ca3af":"#111827", m=gpsMach(d.code), R=on?9:6;
     h+=`<button data-gsel="${esc(k)}" title="${esc(m?m.name:d.plate)}" style="position:absolute;left:${x-R}px;top:${y-R}px;width:${2*R}px;height:${2*R}px;min-height:0;padding:0;border-radius:50%;background:${col};border:2px solid #fff;box-shadow:0 0 0 ${on?3:1}px ${on?"#f59e0b":"#0006"};z-index:${on?5:d.state==="در حرکت"?4:3}"></button>`;
     if(on) h+=`<div style="position:absolute;left:${x+12}px;top:${y-9}px;font-size:12px;font-weight:700;background:#fff;color:#111;padding:1px 6px;border-radius:6px;box-shadow:0 1px 4px #0005;white-space:nowrap;z-index:6;pointer-events:none">${esc(m?(m.mapName||m.name):(d.name||d.plate||""))}</div>`; });
@@ -1716,7 +1772,7 @@ function gmapDraw(){ const el=document.getElementById("gmap"), st=gps.st; if(!el
     const end=e=>{ pts.delete(e.pointerId); if(pts.size<2) pin=null; if(!pts.size) p0=null; else if(pts.size===1){ const q=[...pts.values()][0]; p0={x:q.x,y:q.y,cx:mercX(gmap.lo,gmap.z),cy:mercY(gmap.la,gmap.z),z:gmap.z}; } };
     el.addEventListener("pointerup",end); el.addEventListener("pointercancel",end);
     el.addEventListener("wheel",e=>{ e.preventDefault(); zoomAt(gmap.z+(e.deltaY<0?1:-1),e.clientX,e.clientY); },{passive:false}); } }
-function gmapBox(){ const d=gps.st&&gps.st.devices.find(x=>gKey(x)===gmap.sel), m=d&&gpsMach(d.code);
+function gmapBox(){ const d=gps.st&&gpsSeen(gps.st.devices).find(x=>gKey(x)===gmap.sel), m=d&&gpsMach(d.code);
   setTimeout(gmapDraw,0);
   return `<div id="gmap" style="position:relative;height:330px;overflow:hidden;border-radius:12px;background:#dfe7ec;touch-action:none;margin-top:8px;direction:ltr"></div>
    <div class="row" style="margin-top:6px"><button class="ghost" data-gz="1">+</button><button class="ghost" data-gz="-1">−</button><button class="ghost" data-gfit="plant">کارخانه</button><button class="ghost" data-gfit="near">ناوگان</button><button class="ghost" data-gfit="all">همه</button></div>
@@ -1753,10 +1809,10 @@ function gpsCard(day){ const t=todayISO(), url=gpsUrl(), cf=LS.get("gpsCfg",{})|
      <div class="note">اگر نقشه‌ی زمینه بار نشد، نقطه‌ها و دایره‌ها باز هم نشان داده می‌شوند.</div>`:""}</details>`;
   if(!url) return `<div class="card"><h3>موقعیت زنده (GPS)</h3><div class="empty">سرویس GPS هنوز وصل نشده است.</div>${set}</div>`;
   if(!gps.st) return `<div class="card"><h3>موقعیت زنده (GPS)</h3><div class="${gps.err?"note":"empty"}" style="${gps.err?"color:var(--bad)":""}">${gps.err?esc(gps.err):"در حال دریافت…"}</div>${set}</div>`;
-  const mv=d=>d.state==="در حرکت", D=[...gps.st.devices].sort((a,b)=>mv(b)-mv(a)||(a.inPlant-b.inPlant)||a.dist-b.dist), cnt=k=>D.filter(k).length;   // سرعتِ آخرین رکوردِ ردیاب آفلاین معتبر نیست
+  const mv=d=>d.state==="در حرکت", D=gpsSeen(gps.st.devices).slice().sort((a,b)=>mv(b)-mv(a)||(a.inPlant-b.inPlant)||a.dist-b.dist), cnt=k=>D.filter(k).length;   // سرعتِ آخرین رکوردِ ردیاب آفلاین معتبر نیست
   const codes=new Set(D.map(d=>String(d.code))), noGps=S.machines.filter(m=>m.status!=="غیرفعال"&&!m.gpsNone&&TRIP_TYPES.concat(["کشنده"]).includes(m.type)&&!codes.has(gcode(m))), noTrk=S.machines.filter(m=>m.status!=="غیرفعال"&&m.gpsNone);
   const off=D.filter(d=>d.state==="آفلاین");
-  const GA=gps.day===day?gps.trips:[], G=GA.filter(gpsIsSvc), noMine=GA.filter(g=>!gpsIsSvc(g)), by={}; G.forEach(g=>{(by[g.code]=by[g.code]||[]).push(g);});
+  const GA=(gps.day===day?gps.trips:[]).filter(g=>gpsFull()||gpsMach(g.code)), G=GA.filter(gpsIsSvc), noMine=GA.filter(g=>!gpsIsSvc(g)), by={}; G.forEach(g=>{(by[g.code]=by[g.code]||[]).push(g);});
   const rows=Object.keys(by).map(c=>{const m=gpsMach(c), reg=m?dayTrips(m.id,day).length:0, n=by[c].length; return {c,m,n,reg,min:Math.round(sumBy(by[c],x=>x.min)/n)};}).sort((a,b)=>Math.abs(b.n-b.reg)-Math.abs(a.n-a.reg));
   const regOnly=S.machines.filter(m=>!m.gpsNone&&codes.has(gcode(m))&&dayTrips(m.id,day).length&&!by[gcode(m)]), un=gpsUnreg(day);
   return `<div class="card"><h3>موقعیت زنده (GPS)${gps.err?'<span class="tag due">قطع</span>':`<span class="tag ok">${fa(gps.st.age||0)} ثانیه پیش</span>`}</h3>
@@ -1774,7 +1830,7 @@ function gpsCard(day){ const t=todayISO(), url=gpsUrl(), cf=LS.get("gpsCfg",{})|
    ${off.length?`<div class="note" style="color:var(--bad);margin-top:6px">${fa(off.length)} ردیاب بیش از ۲۴ ساعت است داده نفرستاده؛ برای این دستگاه‌ها سرویسی از GPS شمرده نمی‌شود.</div>`:""}
    ${noGps.length?`<details style="margin-top:6px"><summary>${fa(noGps.length)} دستگاه در پنل ردیاب نیستند</summary><div class="m">${noGps.map(m=>esc(m.name)).join("، ")}</div><div class="note">اگر پلاک عوض شده یا ردیاب ندارد، از «اتصال دستگاه‌ها به ردیاب» درستش کنید.</div></details>`:""}
    ${noTrk.length?`<div class="m" style="margin-top:4px">بدون ردیاب: ${noTrk.map(m=>esc(m.name)+(m.gpsVia?" (با "+esc(mName(m.gpsVia))+")":"")).join("، ")}</div>`:""}
-   <div class="row" style="margin-top:8px"><button class="ghost" id="gpsMapEd">🔗 اتصال دستگاه‌ها به ردیاب${D.filter(d=>!gpsMach(d.code)).length?" ("+fa(D.filter(d=>!gpsMach(d.code)).length)+" ردیاب بی‌صاحب)":""}</button></div>
+   ${can("set")?`<div class="row" style="margin-top:8px"><button class="ghost" id="gpsMapEd">🔗 اتصال دستگاه‌ها به ردیاب${D.filter(d=>!gpsMach(d.code)).length?" ("+fa(D.filter(d=>!gpsMach(d.code)).length)+" ردیاب بی‌صاحب)":""}</button></div>`:""}
    <h3 style="margin-top:12px">سرویس‌های GPS در برابر ثبت‌شده — ${day===t?"امروز":jal(day)}</h3>
    ${rows.length||regOnly.length?tbl(["دستگاه","GPS","ثبت‌شده","میانگین سیکل (دقیقه)",""],[...rows.map(r=>[esc(r.m?r.m.name:r.c),fa(r.n),fa(r.reg),fa(r.min),r.n===r.reg?'<span class="tag ok">جور</span>':bad(r.reg>r.n?fa(r.reg-r.n)+" سرویس اضافه ثبت شده":fa(r.n-r.reg)+" سرویس ثبت نشده",true)]),
       ...regOnly.map(m=>[esc(m.name),"۰",fa(dayTrips(m.id,day).length),"—",bad("GPS خروجی ندیده",true)])])
