@@ -3712,12 +3712,30 @@ function uRoleTag(u){ const c={admin:"#b91c1c",manager:"#1d4ed8",chief:"#d97706"
   return `<span class="tag" style="border-color:${c};color:${c}">${esc(urName(u.role))}</span>`; }
 /* فهرست کاربران روی صفحه‌ی ورود نشان داده نمی‌شود: هر کس نام کاربری خودش را
    می‌نویسد و کسی نام بقیه را نمی‌بیند. نام کاربری راننده شماره پلاک ماشین اوست. */
+/* نام کاربری با سخت‌گیری کم‌تر پیدا می‌شود، چون راننده پلاکش را هر جور که یادش هست می‌نویسد:
+   با رقم فارسی، با خط تیره، یا فقط سه رقم آخر. ترتیب از دقیق به آزاد است و هر گام آزادتر
+   فقط وقتی قبول می‌شود که **یک** کاربر را برگرداند؛ وگرنه رد می‌شود تا کسی به حساب دیگری نرود. */
+const uDig=v=>toEn(String(v||"")).replace(/\D/g,"");
+function uCodes(u){ const out=[], add=id=>{ const m=S.machines.find(x=>x.id===id);
+    if(m) out.push(String(m.code||""),String(m.plate||""),String(m.name||"")); };
+  (u.mach||[]).forEach(add);
+  const c=S.contacts.find(x=>x.id===u.cid); if(c&&c.machineId) add(c.machineId);
+  if(u.plant) out.push(String(u.plant));
+  return out.filter(Boolean).map(v=>toEn(v).toLowerCase()); }
 function uFind(q){
   const raw=String(q==null?"":q).trim(); if(!raw) return null;
-  const k=toEn(raw).toLowerCase(), A=S.users.filter(u=>u.active!==false);
-  return A.find(u=>String(u.user||"").toLowerCase()===k)
-      || A.find(u=>(u.mach||[]).some(id=>{const m=S.machines.find(x=>x.id===id); return m&&toEn(String(m.code||""))===k;}))
-      || A.find(u=>String(u.name||"").replace(/\s+/g," ").trim()===raw.replace(/\s+/g," "))
+  const k=toEn(raw).toLowerCase().replace(/[\s\-_.]/g,""), d=uDig(raw), A=S.users.filter(u=>u.active!==false);
+  const only=L=>L.length===1?L[0]:null;
+  const exact=A.find(u=>String(u.user||"").toLowerCase().replace(/[\s\-_.]/g,"")===k);
+  if(exact) return exact;
+  if(d.length>=3){ const h=only(A.filter(u=>uDig(u.user)===d)); if(h) return h; }
+  const byCode=only(A.filter(u=>uCodes(u).some(v=>v.replace(/[\s\-_.]/g,"")===k)));
+  if(byCode) return byCode;
+  if(d.length>=3){ const h=only(A.filter(u=>uCodes(u).some(v=>uDig(v)===d))); if(h) return h; }
+  if(d.length>=3){ const h=only(A.filter(u=>uCodes(u).concat([String(u.user||"")]).some(v=>{ const g=uDig(v); return g.length>d.length&&g.endsWith(d); }))); if(h) return h; }
+  const nm=raw.replace(/\s+/g," ").trim();
+  return A.find(u=>String(u.name||"").replace(/\s+/g," ").trim()===nm)
+      || only(A.filter(u=>String(u.name||"").replace(/\s+/g,"").indexOf(nm.replace(/\s+/g,""))>=0))
       || null; }
 function lockForm(){
   return `<div class="title" style="text-align:center;margin-bottom:4px">ورود به اپ</div>
@@ -3765,14 +3783,15 @@ async function tryUnlock(){
     else pinMsg("رمز اشتباه است.");
     return; }
   const u=uFind(gv("usIn"));
-  if(!u){ await uLog("fail",gv("usIn")||"—"); pinMsg("نام کاربری یا رمز درست نیست."); return; }
+  if(!u){ await uLog("fail",gv("usIn")||"—");
+    pinMsg(S.users.filter(x=>x.active!==false).length?"کاربری با این نام کاربری پیدا نشد. راننده‌ها با شماره پلاک ماشین خودشان وارد می‌شوند.":"هنوز هیچ کاربری ساخته نشده است."); return; }
   const f=uFail[u.id]||{n:0,till:0};
   if(f.till>Date.now()){ pinMsg("بعد از "+fa(Math.ceil((f.till-Date.now())/1000))+" ثانیه دوباره امتحان کن."); return; }
   const raw=gv("pinIn"), v=u.kind==="pin"?toEn(raw):raw;
   const r=await pwOk(u,v);
   if(r===null){ pinMsg("رمز این کاربر روی این دستگاه قابل بررسی نیست. از ادمین بخواه رمز را دوباره تنظیم کند."); return; }
   if(!r){ f.n++; if(f.n>=5){ f.till=Date.now()+60000; f.n=0; } uFail[u.id]=f;
-    await uLog("fail",u.name||u.user,u.id); pinMsg("نام کاربری یا رمز درست نیست."+(f.till>Date.now()?" یک دقیقه قفل شد.":"")); return; }
+    await uLog("fail",u.name||u.user,u.id); pinMsg("رمز درست نیست."+(u.must?" رمز اولیه‌ی این حساب ۱۲۳۴ است.":"")+(f.till>Date.now()?" یک دقیقه قفل شد.":"")); return; }
   uFail[u.id]={n:0,till:0};
   ME=u; sesSave(); lockUser=""; lockHide();
   u.last=Date.now(); try{ await DBS.set("users",S.users); }catch(e){}
@@ -7398,6 +7417,7 @@ function vUsers(){
       ${L.length?`<button class="ghost" data-um="aclfile">فایل دسترسی سرور</button>`:""}
       <button class="ghost" data-um="psopen">افزودن پرسنل از متن</button>
       ${L.length?`<button class="ghost" data-um="plateuser">نام کاربری خودکار (پلاک / ۴ رقم موبایل)</button>`:""}
+      ${L.some(u=>u.role!=="admin")?`<button class="ghost" data-um="pinreset">بازنشانی رمز همه به ۱۲۳۴</button>`:""}
     </div>
     <div class="note" style="margin-top:8px">ورود با رمز، دسترسی‌ها را در رابط کاربری محدود می‌کند و جلوی اشتباه را می‌گیرد؛
       اما داده روی همین دستگاه ذخیره می‌شود و رمزنگاری نشده است. مرز واقعی داده، سرویس همگام‌سازی است
@@ -7406,7 +7426,7 @@ function vUsers(){
     ${byRole[r].map(u=>{ const c=uCon(u), ms=(u.mach||[]).map(id=>(S.machines.find(m=>m.id===id)||{}).name).filter(Boolean);
       return `<div class="item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;${secBar(u.role==="driver"?"dump":u.role==="operator"?"batch":"")}">
         <div><b>${esc(u.name||u.user)}</b>${u.active===false?' <span class="tag bad">غیرفعال</span>':""}${u.must?' <span class="tag due">رمز موقت</span>':""}
-          <div class="m">${esc(u.user||"")}${c?" • پرسنل: "+esc(c.name):""}${ms.length?" • "+ms.map(esc).join("، "):""}${u.plant?" • بچینگ "+esc(u.plant):""}</div>
+          <div class="m">ورود با: <b dir="ltr">${esc(u.user||"—")}</b>${c?" • پرسنل: "+esc(c.name):""}${ms.length?" • "+ms.map(esc).join("، "):""}${u.plant?" • بچینگ "+esc(u.plant):""}</div>
           ${(u.subs||[]).length?`<div class="m">زیرمجموعه: ${(u.subs||[]).map(id=>esc((S.contacts.find(c=>c.id===id)||{}).name||"")).filter(Boolean).join("، ")}</div>`:""}
           <div class="m">${u.last?"آخرین ورود: "+jal(localISO(new Date(u.last)))+" ساعت "+faNum(new Date(u.last).toTimeString().slice(0,5)):"هنوز وارد نشده"}</div></div>
         <div class="row" style="gap:4px">
@@ -7735,8 +7755,12 @@ document.addEventListener("click",async e=>{
        کسانی که دستگاه ندارند دست‌نخورده می‌مانند و در پیام گزارش می‌شوند. */
     const done=[], skip=[];
     for(const u of S.users.filter(x=>["driver","mixdriver","chief","mixchief","operator","loader","pumpdriver"].indexOf(x.role)>=0)){
-      const m=(u.mach||[]).length===1?S.machines.find(x=>x.id===u.mach[0]):null;
       const c=S.contacts.find(x=>x.id===u.cid);
+      /* دستگاه از سه جا: تک‌دستگاهِ کاربر، دستگاهِ خودِ پرسنل، یا اولین دستگاهِ فهرستش.
+         پیش از این فقط حالت اول دیده می‌شد، پس راننده‌ی دو دستگاهه و اوپراتور پلاک نمی‌گرفت. */
+      const m=((u.mach||[]).length===1?S.machines.find(x=>x.id===u.mach[0]):null)
+            ||(c&&c.machineId?S.machines.find(x=>x.id===c.machineId):null)
+            ||((u.mach||[]).length?S.machines.find(x=>x.id===u.mach[0]):null);
       const p=toEn(String((m||{}).code||"")).replace(/[^0-9A-Za-z]/g,"")||normPhone((c||{}).phone||(c||{}).phone2).slice(-4);
       if(!p){ skip.push((u.name||u.user)+" (نه پلاک دارد نه شماره موبایل)"); continue; }
       if(u.user===p){ continue; }
@@ -7746,6 +7770,15 @@ document.addEventListener("click",async e=>{
     if(done.length){ await persist("users"); await uLog("edit",fa(done.length)+" نام کاربری خودکار"); render(); }
     alert((done.length?"نام کاربری این افراد عوض شد:\n• "+done.join("\n• "):"هیچ نام کاربری عوض نشد.")+
       (skip.length?"\n\nدست‌نخورده ماند:\n• "+skip.join("\n• "):"")); return; }
+  if(a==="pinreset"){
+    /* رمز همه‌ی حساب‌های غیر ادمین به ۱۲۳۴ برمی‌گردد و پرچم «رمز موقت» می‌خورد،
+       پس در اولین ورود صفحه‌ی تغییر رمز باز می‌شود. حساب ادمین دست نمی‌خورد. */
+    const T=S.users.filter(u=>u.role!=="admin");
+    if(!T.length) return alert("حساب غیرادمینی نیست.");
+    if(!confirm("رمز "+fa(T.length)+" حساب (همه جز ادمین) به ۱۲۳۴ برگردد؟")) return;
+    for(const u of T) Object.assign(u,await pwMake(PIN_INIT),{kind:"pin",must:true});
+    await persist("users"); await uLog("pw",fa(T.length)+" رمز به ۱۲۳۴ برگشت"); render();
+    alert("رمز "+fa(T.length)+" حساب ۱۲۳۴ شد. در اولین ورود، هر کس باید رمز خودش را بگذارد."); return; }
   if(a==="psopen"){ psModal("",[]); return; }
   if(a==="pscheck"){ const t=(document.getElementById("psTxt")||{}).value||"";
     const rows=psParse(t); if(!rows.length){ err("pserr","هیچ خطی خوانده نشد."); return; }
