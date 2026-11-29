@@ -347,7 +347,13 @@ body:has(.plant-home) #micFab{bottom:calc(112px + env(safe-area-inset-bottom,0px
   background-position:center 18%;background-repeat:no-repeat;opacity:.07;filter:saturate(.9)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]) #plantBg{opacity:.13}}
 :root[data-theme="dark"] #plantBg{opacity:.13}
-header,main,#modal,#lock,#remBanner{position:relative;z-index:1}
+header,main,#remBanner{position:relative;z-index:1}
+/* پنجره و صفحه‌ی قفل باید روی همه‌چیز بیفتند. وقتی اینجا z-index:1 و
+   position:relative می‌گرفتند، پنجره از حالت شناور درمی‌آمد، ته صفحه می‌رفت
+   و نوار پایین (z-index:30) روی دکمه‌هایش را می‌گرفت؛ دکمه‌های پایین هر
+   پنجره روی گوشی زده نمی‌شدند. */
+#modal{position:fixed;inset:0;z-index:90}
+#lock{position:fixed;inset:0;z-index:100}
 #micFab{z-index:3}  /* فقط لایه؛ position:fixed خودش دست‌نخورده می‌ماند */
 main .card,main .kpi,main .item{background-color:color-mix(in srgb,var(--surface) 90%,transparent)}
 main .hm.plant-home{background-color:#07172c}
@@ -866,7 +872,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.0.53";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="1.0.54";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck"];
 const S={sheets:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -4591,6 +4597,65 @@ async function baleSync(manual){
   LS.set("baleTs",last); render();
   if(manual) alert(n?`${fa(n)} سند از بله بایگانی شد.`:"سند تازه‌ای در بله نبود.");
   return n; }
+/* ---------- وصل کردن سند بله به برگه برنامه بار ----------
+   عکس مقطع به‌تنهایی اطلاعاتی ندارد. متراژ، مشتری، مقطع و راننده از برگه‌ی
+   «آمار پروژه‌ها (پمپ و میکسر)» همان روز برداشته می‌شود، نه از خودِ عکس.
+   اگر برگه‌ی آن روز ثبت نشده باشد، صریح گفته می‌شود؛ عددی حدس زده نمی‌شود. */
+function pdJobs(d){ if(!d||!d.pumpId) return [];
+  const day=d.date, yday=addDays(day,-1);
+  const J=S.pumpjobs.filter(x=>x.pumpId===d.pumpId&&(x.date===day||x.date===yday));
+  if(!J.length) return [];
+  if(d.section){ const h=J.filter(x=>String(x.section||"")===d.section); if(h.length) return h; }
+  if(d.project){ const k=String(d.project).replace(/\s+/g,"");
+    const h=J.filter(x=>String(x.customer||"").replace(/\s+/g,"").indexOf(k)>=0); if(h.length) return h; }
+  return J.filter(x=>x.date===day).length?J.filter(x=>x.date===day):J; }
+function pdInfo(d){ const J=pdJobs(d), m=S.machines.find(x=>x.id===d.pumpId);
+  const one=J.length===1?J[0]:null;
+  const sec=d.section||(one?String(one.section||""):"");
+  const cust=d.project||(one?String(one.customer||""):"");
+  const m3=J.length?+sumBy(J,x=>+x.m3||0).toFixed(1):0;
+  const drv=one?(cName(one.contactId)||""):"", grade=one?String(one.grade||""):"", wk=one?String(one.workers||""):"";
+  return {J,m,sec,cust,m3,drv,grade,wk,
+    why:!d.pumpId?"پمپش انتخاب نشده":(!J.length?"برگه برنامه بار این روز ثبت نشده":"")}; }
+const pdLine=d=>{ const i=pdInfo(d);
+  return [i.m?esc(i.m.name):"", jal(d.date), i.cust?esc(i.cust):"", i.sec?esc(i.sec):"",
+          i.m3?fa(i.m3)+" م³":"", i.drv?esc(i.drv):""].filter(Boolean).join(" • ")
+    +(i.why?` <span class="tag due">${esc(i.why)}</span>`:""); };
+/* ---------- نمایشگر سند، داخل خود اپ ----------
+   پیش از این با window.open باز می‌شد؛ در WebView اندروید آن پنجره بن‌بست است
+   و راه برگشت ندارد، برای همین اپ هنگ می‌کرد. حالا یک لایه‌ی داخلی است. */
+let pdView=[], pdAt=0;
+async function pdOpen(id,list){
+  pdView=(list&&list.length?list:S.pdocs.slice()).map(x=>x.id);
+  pdAt=Math.max(0,pdView.indexOf(id)); await pdShow(); }
+async function pdShow(){
+  const d=S.pdocs.find(x=>x.id===pdView[pdAt]); if(!d) return;
+  const img=await IDB.get("pd_"+d.id), i=pdInfo(d);
+  const P=S.machines.filter(m=>m.type==="پمپ بتن");
+  showModal(`<div class="tdform" style="max-width:100%">
+    <div class="row" style="justify-content:space-between;align-items:center;gap:6px">
+      <b>سند ${fa(pdAt+1)} از ${fa(pdView.length)}</b>
+      <button class="ghost" data-jdclose="1">بستن</button></div>
+    ${img?`<div style="margin-top:8px;background:#111;border-radius:10px;overflow:auto;max-height:52vh">
+       <img src="${img}" alt="" style="width:100%;display:block"></div>`
+      :'<div class="note" style="color:var(--bad);margin-top:8px">تصویر این سند روی این گوشی نیست. یک بار دیگر «دریافت اسناد از بله» را بزن.</div>'}
+    <div class="card" style="margin-top:8px"><h3 style="margin:0 0 4px">اطلاعات این مقطع</h3>
+      ${i.m?`<div class="m">پمپ: <b>${esc(i.m.name)}</b></div>`:""}
+      <div class="m">تاریخ: ${jal(d.date)}${d.from?" • فرستنده: "+esc(d.from):""}</div>
+      ${i.cust?`<div class="m">پروژه / مشتری: <b>${esc(i.cust)}</b></div>`:""}
+      ${i.sec?`<div class="m">مقطع: <b>${esc(i.sec)}</b></div>`:""}
+      ${i.m3?`<div class="m">متراژ برگه برنامه بار: <b>${fa(i.m3)} م³</b>${i.J.length>1?` (${fa(i.J.length)} اعزام)`:""}</div>`:""}
+      ${i.grade?`<div class="m">عیار: ${esc(i.grade)}</div>`:""}
+      ${i.drv?`<div class="m">راننده پمپ: ${esc(i.drv)}</div>`:""}
+      ${i.wk?`<div class="m">کارگران پمپ: ${esc(i.wk)}</div>`:""}
+      ${i.why?`<div class="note" style="color:var(--due);margin-top:4px">${esc(i.why)} — متراژ و مشتری از برگه برنامه بار خوانده می‌شود، نه از عکس.</div>`:""}
+      ${d.caption?`<div class="m" style="margin-top:6px;white-space:pre-wrap">متن پیام: ${esc(d.caption)}</div>`:""}</div>
+    <div class="row" style="margin-top:8px;gap:6px">
+      <select data-pdset="${esc(d.id)}" style="flex:1"><option value="">پمپ —</option>${P.map(m=>`<option value="${m.id}" ${d.pumpId===m.id?"selected":""}>${esc(m.name)}</option>`).join("")}</select>
+      <button class="danger" data-pddel="${esc(d.id)}">حذف</button></div>
+    <div class="row" style="margin-top:8px;gap:6px">
+      <button class="ghost" data-pdnav="-1" ${pdAt<=0?"disabled":""} style="flex:1">◀ قبلی</button>
+      <button class="ghost" data-pdnav="1" ${pdAt>=pdView.length-1?"disabled":""} style="flex:1">بعدی ▶</button></div></div>`); }
 /* فایل عملکرد یک پمپ: اعزام‌ها، متراژ، مقاطع و مستندات */
 function pumpFile(pid,f,t){ const m=S.machines.find(x=>x.id===pid)||{};
   const J=S.pumpjobs.filter(x=>x.pumpId===pid&&inR(x.date,f,t));
@@ -4615,8 +4680,15 @@ function vPumpFiles(){ const {f,t}=repRange(), P=S.machines.filter(m=>m.type==="
       ${Object.keys(F.bySec).length?tbl(["مقطع","اعزام","متراژ","سند"],Object.entries(F.bySec).sort((a,b)=>b[1].m-a[1].m).map(q=>[esc(q[0]),fa(q[1].n),fa(+q[1].m.toFixed(1)),q[1].doc?fa(q[1].doc):bad("ندارد",true)])):""}
       ${F.st.length||F.ft.length?`<div class="m">${F.ft.length?`${fa(F.ft.length)} خرابی`:""}${F.st.length?` • ${f1(sumBy(F.st,x=>x.min)/60)} ساعت توقف`:""}</div>`:""}
       ${F.D.some(d=>d.noimg)?`<div class="note" style="color:var(--bad)">${fa(F.D.filter(d=>d.noimg).length)} سند فقط با متن ثبت شده و تصویرش نیامده؛ دوباره «دریافت اسناد» را بزن.</div>`:""}
-      ${F.D.length?`<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">${F.D.slice(0,12).map(d=>`<button data-pdoc="${esc(d.id)}" style="padding:0;min-height:0;border-radius:8px;overflow:hidden;width:76px;height:76px;border:1px solid var(--line)"><img data-photo="pd_${esc(d.id)}" alt="" style="width:100%;height:100%;object-fit:cover"></button>`).join("")}</div>
-       ${F.D.length>12?`<div class="m">و ${fa(F.D.length-12)} سند دیگر</div>`:""}`:'<div class="m">سندی برای این بازه بایگانی نشده.</div>'}
+      ${F.D.length?(()=>{ const byD={}; F.D.forEach(d=>{ (byD[d.date]=byD[d.date]||[]).push(d); });
+        return Object.keys(byD).sort().reverse().slice(0,12).map(day=>{ const G=byD[day], i0=pdInfo(G[0]);
+          return `<div class="item" style="margin-top:6px"><div class="t">${jal(day)}${i0.cust?" • "+esc(i0.cust):""}${i0.m3?` • ${fa(i0.m3)} م³`:""}<span class="tag">${fa(G.length)} عکس</span></div>
+           <div class="m">${i0.sec?"مقطع: "+esc(i0.sec)+" • ":""}${i0.grade?"عیار: "+esc(i0.grade)+" • ":""}${i0.drv?"راننده: "+esc(i0.drv):""}</div>
+           ${i0.why?`<div class="m" style="color:var(--due)">${esc(i0.why)}</div>`:""}
+           <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:5px">${G.slice(0,8).map(d=>`<button data-pdoc="${esc(d.id)}" data-pdgrp="${esc(m.id)}" style="padding:0;min-height:0;border-radius:8px;overflow:hidden;width:72px;height:72px;border:1px solid var(--line)"><img data-photo="pd_${esc(d.id)}" alt="" style="width:100%;height:100%;object-fit:cover"></button>`).join("")}
+            ${G.length>8?`<span class="m">+${fa(G.length-8)}</span>`:""}</div></div>`; }).join("")
+          +(Object.keys(byD).length>12?`<div class="m">و ${fa(Object.keys(byD).length-12)} روز دیگر در این بازه</div>`:""); })()
+        :'<div class="m">سندی برای این بازه بایگانی نشده.</div>'}
       ${(m.baleFrom||[]).length?`<div class="note" style="margin-top:6px">فرستنده‌های بله‌ی این پمپ: ${(m.baleFrom||[]).map(k=>{
         const nm=(S.pdocs.find(x=>pdKey(x)===k)||{}).from||k;
         return `${esc(nm)} <button class="linkbtn" data-pdunlearn="${esc(k)}" data-m="${m.id}">برداشتن</button>`; }).join(" • ")}</div>`:""}
@@ -4624,7 +4696,7 @@ function vPumpFiles(){ const {f,t}=repRange(), P=S.machines.filter(m=>m.type==="
    ${un.length?`<details style="margin-top:10px" open><summary><b>${fa(un.length)} سند بی‌پمپ — پمپش را انتخاب کن</b></summary>
     ${un.slice(0,20).map(d=>`<div class="item"><div class="t">${esc(d.from||"ناشناس")} • ${jal(d.date)}${d.section?` • ${esc(d.section)}`:""}</div>
      ${d.caption?`<div class="m">${esc(String(d.caption).slice(0,90))}</div>`:""}
-     <div class="row" style="margin-top:5px"><img data-photo="pd_${esc(d.id)}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)">
+     <div class="row" style="margin-top:5px"><button data-pdoc="${esc(d.id)}" style="padding:0;min-height:0;border-radius:8px;overflow:hidden;width:64px;height:64px;border:1px solid var(--line)"><img data-photo="pd_${esc(d.id)}" alt="" style="width:100%;height:100%;object-fit:cover"></button>
       <select data-pdset="${esc(d.id)}"><option value="">پمپ —</option>${P.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
       <button class="danger" data-pddel="${esc(d.id)}">حذف</button></div></div>`).join("")}</details>`:""}
    ${(()=>{const nd=P.map(m=>({m,F:pumpFile(m.id,f,t)})).filter(q=>q.F.noDoc.length);
@@ -6318,9 +6390,10 @@ ${LS.get("monAi_"+ym,"")?`<h2>تحلیل دستیار</h2><p style="white-space:
     catch(e){ alert("ذخیره شد ولی اتصال برقرار نشد: "+(e.message||e)); }
     render(); return; }
   if(b.dataset.pdoc){ const d=S.pdocs.find(x=>x.id===b.dataset.pdoc); if(!d) return;
-    const img=await IDB.get("pd_"+d.id); if(!img) return alert("تصویر این سند روی گوشی نیست.");
-    const w=window.open(""); if(w) w.document.write(`<body style="margin:0;background:#111"><img src="${img}" style="width:100%"><div style="color:#eee;font:13px Tahoma;padding:8px">${esc(d.caption||"")} — ${esc(d.from||"")} — ${jal(d.date)}</div>`);
-    return; }
+    const grp=b.dataset.pdgrp?S.pdocs.filter(x=>x.pumpId===b.dataset.pdgrp).sort((p,q)=>q.ts-p.ts):null;
+    await pdOpen(d.id,grp); return; }
+  if(b.dataset.pdnav){ const n=pdAt+(+b.dataset.pdnav);
+    if(n>=0&&n<pdView.length){ pdAt=n; await pdShow(); } return; }
   if(b.dataset.pdunlearn){ const m=S.machines.find(x=>x.id===b.dataset.m); if(!m) return;
     await save("machines",Object.assign({},m,{baleFrom:(m.baleFrom||[]).filter(k=>k!==b.dataset.pdunlearn)}));
     tdToast("این فرستنده دیگر خودکار به این پمپ وصل نمی‌شود. اسناد ثبت‌شده‌ی قبلی سر جایشان می‌مانند."); return; }
@@ -6536,6 +6609,9 @@ document.addEventListener("change",async e=>{const el=e.target;
   if(el&&el.id==="smsAuto") LS.set("smsAuto",el.checked);
   if(el&&el.id==="segOn"){ LS.set("segOn",el.checked); render(); return; }
   if(el&&el.id==="smsJoinOn"){ LS.set("smsJoin",el.checked); render(); return; }
+  if(el&&el.dataset&&el.dataset.pdset&&!document.getElementById("modal").hidden){
+    const d0=S.pdocs.find(x=>x.id===el.dataset.pdset);
+    if(d0){ await save("pdocs",Object.assign({},d0,{pumpId:el.value})); await pdShow(); } return; }
   if(el&&el.dataset&&el.dataset.pdset){ const d=S.pdocs.find(x=>x.id===el.dataset.pdset);
     if(!d||!el.value) return;
     await save("pdocs",Object.assign({},d,{pumpId:el.value}));
