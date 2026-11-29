@@ -866,7 +866,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.0.50";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="1.0.51";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck"];
 const S={sheets:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -2343,6 +2343,27 @@ async function smsRevert(x,col){ col=col||(x.smsId?"smsSeg":"sms");
     if(!ev.length) await del("cases",c.id);
     else await save("cases",Object.assign({},c,{events:ev,state:ev.some(e=>e.kind==="ready")?c.state:"open",closedAt:ev.some(e=>e.kind==="ready")?c.closedAt:0})); }
   await save(col,Object.assign({},(S[col]||[]).find(y=>y.id===x.id)||x,{status:"new",state:col==="smsSeg"?"queued":undefined,vState:"",made:[],rev:[],days:[],autoNote:"",linked:"",noAuto:true})); }
+/* ---------- پیامک چندقسمتی ----------
+   متن بلند را گوشی تکه‌تکه می‌فرستد و هر تکه یک پیام جدا می‌شود. تکه‌ها یک گزارش‌اند و
+   اگر جدا خوانده شوند تاریخ و نصف اعداد گم می‌شود. شرط چسباندن: همان فرستنده، فاصله‌ی کم،
+   و نشانه‌ی ناتمام بودن تکه‌ی قبلی. متن خام هر تکه دست‌نخورده کنار هم می‌نشیند. */
+const PART_GAP=()=>Math.max(30,+LS.get("smsJoinSec",240)||240)*1000;
+const partMark=t=>{ const m=/\(?([1-9])\s*\/\s*([2-9])\)?\s*$/.exec(String(t||"").trim()); return !!(m&&+m[1]<=+m[2]); };
+function partCont(prev,next){ const a=String(prev||"").trim(), b=String(next||"").trim();
+  if(!a||!b) return false;
+  if(partMark(a)) return true;                                           // «۱/۲» ته تکه‌ی اول
+  if(/^(?:با\s*)?(?:سلام|درود|خسته\s*نباشید|سلام\s*علیکم)/.test(b)) return false;   // تعارف یعنی پیام تازه
+  if(/^(?:گزارش|تاریخ|مورخ)/.test(b)) return false;
+  if(a.length<60) return false;                                          // پیام کوتاه تکه‌ی بریده نیست
+  if(!/[.؟!۔]$/.test(a)) return true;                                    // وسط جمله بریده شده
+  return /^[a-zA-Zء-ی0-9]/.test(b)&&b.length<40; }
+function smsJoin(msgs){ const out=[];
+  for(const m of msgs){ const ph=normPhone(m.phone||m.address||""), last=out[out.length-1];
+    if(last&&ph&&last.phone===ph&&(+m.date-+last.date)<=PART_GAP()&&partCont(last.body,m.body)){
+      last.body=last.body.replace(/\(?[1-9]\s*\/\s*[2-9]\)?\s*$/,"").replace(/\s+$/,"")+"\n"+String(m.body||"");
+      last.parts++; last.partIds.push(m.id); continue; }
+    out.push({id:m.id,date:+m.date,phone:ph,raw:m.phone||m.address||"",body:String(m.body||""),parts:1,partIds:[m.id]}); }
+  return out; }
 async function syncSms(manual,backDays){const P=SMSP();
   if(!P){ if(manual) alert("خواندن پیامک فقط در نسخه نصبی اندروید کار می‌کند."); return; }
   if(!S.contacts.length){ if(manual) alert("ابتدا شماره رانندگان را در پایین همین صفحه ثبت کن."); return; }
@@ -2351,8 +2372,18 @@ async function syncSms(manual,backDays){const P=SMSP();
     if(pm.sms!=="granted"){ if(!manual) return; pm=await P.requestPermissions(); if(pm.sms!=="granted"){ alert("اجازه خواندن پیامک داده نشد."); return; } }
     await pushWatch();
     const since=backDays?Date.now()-backDays*864e5:(LS.get("smsSince",0)||Date.now()-7*864e5);
-    const r=await P.readInbox({since}), msgs=(r&&r.messages)||[]; let n=0, maxTs=LS.get("smsSince",0)||0;
-    for(const m of msgs){ maxTs=Math.max(maxTs,+m.date); const id="sms"+m.id; if(S.sms.some(x=>x.id===id)) continue; S.sms.push(smsRecord(id,m.date,m.phone||m.address,m.body||"")); n++; }
+    const r=await P.readInbox({since}), raw=((r&&r.messages)||[]).slice().sort((a,b)=>+a.date-+b.date); let n=0, maxTs=LS.get("smsSince",0)||0;
+    for(const m of raw) maxTs=Math.max(maxTs,+m.date);
+    const msgs=LS.get("smsJoin",true)?smsJoin(raw):raw.map(m=>({id:m.id,date:+m.date,raw:m.phone||m.address||"",body:String(m.body||""),parts:1,partIds:[m.id]}));
+    for(const m of msgs){ const id="sms"+m.id, ex=S.sms.find(x=>x.id===id);
+      if(ex){ /* تکه‌ی تازه به پیامی که قبلاً وارد شده اضافه می‌شود، تا وقتی دست‌نخورده و ثبت‌نشده است */
+        if(m.parts>1&&String(ex.body||"")!==m.body&&ex.status==="new"&&!ex.edited){
+          const c0=S.contacts.find(k=>k.id===ex.contactId)||contactOf(m.raw);
+          S.sms[S.sms.indexOf(ex)]=Object.assign(smsRecord(id,m.date,m.raw,m.body,c0),{merged:m.parts,partIds:m.partIds,noAuto:false}); n++; }
+        continue; }
+      /* تکه‌های بعدی اگر قبلاً جدا وارد شده‌اند برداشته می‌شوند تا دوبار شمرده نشوند */
+      for(const pid of m.partIds.slice(1)){ const d=S.sms.find(x=>x.id==="sms"+pid&&x.status!=="done"); if(d) S.sms.splice(S.sms.indexOf(d),1); }
+      S.sms.push(Object.assign(smsRecord(id,m.date,m.raw,m.body),m.parts>1?{merged:m.parts,partIds:m.partIds}:{})); n++; }
     LS.set("smsSince",Math.max(maxTs,LS.get("smsSince",0)||0)||Date.now()); LS.set("smsLast",Date.now());
     let au=0; if(n){ await persist("sms"); render(); au=await smsAutoRun();
       if(LS.get("smsAi",true)&&AI_ON()){ await aiClassify(); au+=await aiExtract(false); } } else if(manual) render();
@@ -2413,9 +2444,9 @@ function segRecord(x,g,i){ const c=S.contacts.find(k=>k.id===x.contactId)||conta
   if(dp){ conf=Math.min(conf,.4); r.dupOf=dp.id;
     r.autoNote=`شاید تکراری باشد: همین مورد برای ${mName(r.machineId)} از ${dp.driver||"راننده"} ثبت شده است.`; }
   if(kind==="rep"&&r.type==="batch"){            // گزارش بچینگ: مغایرت واحد یا نبود دستگاه/شیفت باید تأیید بخورد
-    const rows=batchSmsParse(g.text,x.rdate||x.date,{shift:(c||{}).shift||""});
+    const rows=batchSmsParse(g.text,x.rdate||x.date,{shift:(c||{}).shift||"",who:x.contactId||"",time:x.time||""});
     const ownM=!!(c&&(S.machines.find(q=>q.id===c.machineId)||{}).type==="بچینگ");
-    if(rows.some(q=>q.odd||!q.shiftKnown||(q.volume>0&&!q.machineId&&!ownM))) conf=Math.min(conf,.45);
+    if(rows.some(q=>q.odd||!q.shiftKnown||q.dateSure===false||(q.volume>0&&!q.machineId&&!ownM))) conf=Math.min(conf,.45);
     const nt=rows.map(q=>q.note).filter(Boolean); if(nt.length) r.autoNote=nt.join(" • ");
     const sg=rows.find(q=>q.sug); if(sg) r.volSug=sg.sug.volume; }
   return Object.assign(r,{smsId:x.id,span:g.span,kind,by,conf,lex:hit?hit.id:"",
@@ -2444,7 +2475,7 @@ function chiefDup(x){ const c=S.contacts.find(k=>k.id===x.contactId);
 /* گزارش بچینگ چندخطی یک واحد است (تاریخ، تناژ و متراژ در خطوط جدا) و شکسته نمی‌شود */
 function bFlag(x){ const c=S.contacts.find(k=>k.id===x.contactId), rows=bParse(x);
   const ownM=!!(c&&(S.machines.find(q=>q.id===c.machineId)||{}).type==="بچینگ");
-  return !rows.length||rows.some(q=>q.odd||!q.shiftKnown||(q.volume>0&&!q.machineId&&!ownM)); }
+  return !rows.length||rows.some(q=>q.odd||!q.shiftKnown||q.dateSure===false||(q.volume>0&&!q.machineId&&!ownM)); }
 async function smsProcess(x,quiet){
   const whole=smsKind(x)==="batch", body=String(x.body||"");
   const gs=(SEG_ON()&&!whole)?segSplit(body):[{span:[0,body.length],text:body}];
@@ -2735,10 +2766,11 @@ const SEG_F={
   service: [["km","کیلومتر","num"],["cost","هزینه (تومان)","num"]],
   wash:    [["fromT","ورود","time"],["toT","خروج","time"]],
   ready:   [["fromT","ساعت بازگشت","time"]],
-  batch:   [["volFix","متراژ اصلاح‌شده (م³)","num"]],
+  batch:   [["shiftFix","شیفت","sel:SHIFTK"],["volFix","متراژ اصلاح‌شده (م³)","num"],["tonsFix","تناژ اصلاح‌شده (تن)","num"]],
   att:     [["cause","نوع","sel:ATTK"]]
 };
 const ATTK=["مرخصی","غیبت","تأخیر","مأموریت","اضافه‌کاری"];
+const SHIFTK=["روز","شب"];
 function segFields(s){
   const k=smsKind(s)||s.type, F=SEG_F[k]||SEG_F[s.type]||[];
   const common=[["rdate","تاریخ گزارش","jd"],["atT","ساعت اعلام‌شده در متن","time"]];
@@ -2747,7 +2779,7 @@ function segFields(s){
     const v=s[k2]==null?"":s[k2];
     if(t==="chk") return `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-segf="${s.id}|${k2}" style="width:auto" ${s[k2]?"checked":""}> ${l}</label>`;
     if(t==="jd")  return `<div><label>${l}</label><input data-segf="${s.id}|${k2}" inputmode="numeric" data-mask="jd" value="${v?toEn(tdJs(v)):""}" placeholder="۱۴۰۵/۰۹/۰۱"></div>`;
-    if(t.indexOf("sel:")===0){ const L=t.slice(4)==="FSTOP"?FSTOP:ATTK;
+    if(t.indexOf("sel:")===0){ const L=t.slice(4)==="FSTOP"?FSTOP:t.slice(4)==="SHIFTK"?SHIFTK:ATTK;
       return `<div><label>${l}</label><select data-segf="${s.id}|${k2}"><option value="">—</option>${L.map(c=>`<option ${v===c?"selected":""}>${esc(c)}</option>`).join("")}</select></div>`; }
     const im=t==="time"?'inputmode="numeric" data-mask="time"':(t==="num"?'inputmode="decimal"':"");
     return `<div><label>${l}</label><input data-segf="${s.id}|${k2}" ${im} value="${esc(String(v))}" placeholder="${t==="time"?"۰۸:۳۰":"—"}"></div>`; };
@@ -2757,6 +2789,10 @@ function segFields(s){
     <input data-segf="${s.id}|unote" value="${esc(String(s.unote||""))}" placeholder="هرچه در متن نیامده ولی باید ثبت شود">
     <div class="note" style="margin-top:6px">هر چه اینجا اصلاح کنی، همین الگو برای پیام‌های بعدی ${esc(s.driver||"این فرستنده")} یاد گرفته می‌شود.</div>
   </details>`; }
+/* فهرست دستگاه در کارت پیامک: برای گزارش بچینگ فقط سه دستگاه بچینگ، نه کل ناوگان */
+const smsMachOpts=(x,sel)=>{ const bt=(smsKind(x)||x.type)==="batch";
+  const L=S.machines.filter(m=>bt?m.type==="بچینگ":true);
+  return `<option value="">دستگاه —</option>`+L.map(m=>`<option value="${m.id}" ${sel===m.id?"selected":""}>${esc(m.name)}</option>`).join(""); };
 function vQueue(){ const Q=S.smsSeg.filter(s=>s.state==="queued").sort((a,b)=>b.ts-a.ts).slice(0,40);
   if(!Q.length) return "";
   return `<div class="card"><h3>صف تأیید<span class="tag due">${fa(S.smsSeg.filter(s=>s.state==="queued").length)}</span></h3>
@@ -2770,11 +2806,41 @@ function vQueue(){ const Q=S.smsSeg.filter(s=>s.state==="queued").sort((a,b)=>b.
       ${s.volSug&&!s.volFix?`<div class="row" style="margin-top:5px"><button class="ghost" data-segsug="${s.id}">متراژ را ${f1(s.volSug)} حساب کن</button></div>`:""}
       ${s.volFix?`<div class="note" style="color:var(--ok)">متراژ ${f1(s.volFix)} تأیید شد.</div>`:""}`:""}
     <div class="grid2" style="margin-top:6px"><select data-segt="${s.id}">${Object.entries(SMS_T).map(([kk,v])=>`<option value="${kk}" ${s.type===kk?"selected":""}>${v}</option>`).join("")}</select>
-     <select data-segmc="${s.id}"><option value="">دستگاه —</option>${S.machines.map(m=>`<option value="${m.id}" ${s.machineId===m.id?"selected":""}>${esc(m.name)}</option>`).join("")}</select></div>
+     <select data-segmc="${s.id}">${smsMachOpts(s,s.machineId)}</select></div>
     ${segFields(s)}
     <div class="row" style="margin-top:6px">${smsKind(s)?`<button class="primary" data-segok="${s.id}">${SMS_BTN[smsKind(s)]||"ثبت"}</button>`:""}
      ${s.kind!=="rep"?`<button class="ghost" data-segtask="${s.id}">ثبت کار</button>`:""}
      <button class="ghost" data-segign="${s.id}">نادیده بگیر</button><button class="danger" data-segdel="${s.id}">حذف قطعه</button></div></div>`).join("")}</div>`; }
+/* ---------- بازبینی ثبت‌های قبلی با خوانش تازه ----------
+   وقتی قاعده‌های خوانش بهتر می‌شوند، چیزی که پیش از آن اشتباه ثبت شده خودبه‌خود درست نمی‌شود.
+   اینجا هر گزارش بچینگِ ثبت‌شده دوباره خوانده و با رکوردی که ساخته بود مقایسه می‌شود.
+   هیچ چیزی خودکار عوض نمی‌شود؛ فقط اختلاف نشان داده می‌شود و تصمیم با کاربر است. */
+function batchRecheck(){ const out=[];
+  for(const x of [...S.sms,...S.smsSeg]){
+    if(x.status!=="done") continue;
+    const madeP=(x.made||[]).filter(k=>k[0]==="opprod").map(k=>(S.opprod||[]).find(r=>r.id===k[1])).filter(Boolean);
+    const madeL=(x.made||[]).filter(k=>k[0]==="log").length;
+    if(!madeP.length&&!madeL) continue;
+    if(x.type!=="batch"&&!madeP.length) continue;
+    let now; try{ now=bParse(x); }catch(e){ continue; }
+    const nv=+sumBy(now,g=>+g.volume||0).toFixed(2), ov=+sumBy(madeP,r=>+r.volume||0).toFixed(2);
+    const nt=+sumBy(now,g=>+g.tons||0).toFixed(2), ot=+sumBy(madeP,r=>+r.tons||0).toFixed(2);
+    const nd=[...new Set(now.map(g=>g.date))].sort().join(","), od=[...new Set(madeP.map(r=>r.date))].sort().join(",");
+    const nr=sumBy(now,g=>g.reps.length), why=[];
+    if(Math.abs(nv-ov)>0.05) why.push(`متراژ: ثبت‌شده ${f1(ov)} ← خوانش تازه ${f1(nv)}`);
+    if(Math.abs(nt-ot)>0.05) why.push(`تناژ: ثبت‌شده ${f1(ot)} ← خوانش تازه ${f1(nt)}`);
+    if(od&&nd&&nd!==od) why.push(`تاریخ: ثبت‌شده ${od.split(",").map(jal).join("، ")} ← خوانش تازه ${nd.split(",").map(jal).join("، ")}`);
+    if(nr!==madeL) why.push(`کار و تعمیر: ثبت‌شده ${fa(madeL)} ← خوانش تازه ${fa(nr)}`);
+    if(why.length) out.push({x,why}); }
+  return out.sort((a,b)=>(b.x.ts||0)-(a.x.ts||0)); }
+function vRecheck(){ let L=[]; try{ L=batchRecheck(); }catch(e){ return ""; } if(!L.length) return "";
+  return `<div class="card"><h3>ثبت‌های بچینگ که با خوانش تازه نمی‌خوانند<span class="tag due">${fa(L.length)}</span></h3>
+   <div class="note">قاعده‌های خوانش پیامک به‌روز شده‌اند. این‌ها پیش از آن ثبت شده‌اند و عددشان با خوانش امروز فرق دارد. «لغو ثبت» رکورد قبلی را برمی‌دارد و پیام به صف تأیید برمی‌گردد تا با خوانش تازه و تأیید تو دوباره ثبت شود. تا لغو نکنی هیچ عددی عوض نمی‌شود.</div>
+   ${L.slice(0,30).map(({x,why})=>`<div class="item"><div class="t">${esc(x.driver||x.phone||"ناشناس")} • ${jal(x.date)} ${faNum(x.time||"")}</div>
+    <div style="white-space:pre-wrap;font-size:14px;margin:4px 0">${esc(String(x.body||"").slice(0,180))}</div>
+    ${why.map(w=>`<div class="m">• ${esc(w)}</div>`).join("")}
+    <div class="row" style="margin-top:6px"><button class="ghost" data-segrev="${esc(String(x.id))}">لغو ثبت و بازخوانی</button></div></div>`).join("")}
+   ${L.length>30?`<div class="m">${fa(L.length-30)} مورد دیگر هم هست؛ بعد از رسیدگی به این‌ها نشان داده می‌شوند.</div>`:""}</div>`; }
 function vCases(){ const O=S.cases.filter(c=>c.state!=="closed").sort((a,b)=>a.openedAt-b.openedAt),
   C=S.cases.filter(c=>c.state==="closed").sort((a,b)=>b.closedAt-a.closedAt).slice(0,5);
   if(!O.length&&!C.length) return "";
@@ -2801,26 +2867,56 @@ const J_MONTHS=[["فروردین"],["اردیبهشت"],["خرداد"],["تیر"
 const PLANT_L={a:"A","آ":"A","ای":"A",b:"B","ب":"B","بی":"B",c:"C","سی":"C"};
 const PLANT_SRC="(?:دستگاه|بچینگ|پلانت)(?:\\s*بچینگ)?\\s*([a-c]|آ|ای|بی|سی|ب(?![ء-ی]))(?![ء-یa-z])";
 const PLANT_RE=new RegExp(PLANT_SRC,"i");
-const BATCH_KW=/بچینگ|بار\s*گیری|بارگیری|متراژ|متاژ|تناژ|وزن\s*کل|دستگاه\s*(?:[a-c]|آ|سی|بی)(?![ء-یa-z])/i;
-const REPAIR_KW=/تعویض|تعمیر|جوش|نصب|رفع|تنظیم|گریس|روغن\s*کاری|تمیز|شست|شمارش|تحویل|تخلیه|راه\s*انداز|سرویس/;
+const BATCH_KW=/بچینگ|بار\s*گیری|بارگیری|متراژ|متاژ|تناژ|وزن\s*کل|عیار|اسلامپ|دستگاه\s*(?:[a-c]|آ|سی|بی)(?![ء-یa-z])/i;
+/* کار اوپراتور بچینگ فقط «تعمیر» نیست: نظافت، برش، لوله‌کشی، تخلیه و نصب هم کارِ ثبت‌شدنی است */
+const REPAIR_KW=/تعویض|تعمیر|جوش|نصب|رفع|تنظیم|تنزیم|گریس|روغن\s*کاری|تمیز|نظافت|شست|شمارش|تحویل|تخلیه|راه\s*انداز|سرویس|برش|لوله\s*کشی|کندن|باز\s*(?:کرد|شد)|بستن|اضافه\s*(?:کرد|شد)|جابه?\s*جا|پر\s*(?:کرد|شد)|خالی\s*(?:کرد|شد)|رگلاژ|بازدید|کالیبر|پاک\s*(?:کرد|شد)|عوض\s*شد|درست\s*شد|رنگ\s*(?:آمیزی|کاری)|سوراخ|تراش|آب\s*بندی|تسمه|پلمپ|سفت\s*کرد|مونتاژ|پیاده\s*کرد/;
+/* عددهایی که متراژ و تناژ نیستند: عیار، اسلامپ، شماره‌ی قطعه، شماره‌ی ردیف و مانند آن */
+const B_PRE_SKIP=/(?:عیار|اسلامپ|اسلامب|رده|کلاس|دور|فشار|دما|درجه|شماره|شمار[هۀ]|کد|پلاک|ردیف|بند|سیلو|خط|نوار|رولیک|یاتاقان|ورق|پیچ|مهره|کیسه|پاکت|گزارش|ساعت|دقیقه|تلفن|موبایل|مدل)[^\dء-ی]{0,4}$/;
+const B_POST_SKIP=/^\s*(?:عدد|تا(?![ء-ی])|درصد|٪|%|سال|نفر|نفره|ساعت|دقیقه|صبح|شب|ظهر|عصر|اسلامپ|اسلامب|عیار|کیسه|پاکت|سیلو|بند|دور|درجه|میلی|سانتی|اینچ|ردیف|بار(?![ء-ی]))/;
 const DENS_OK=[2200,2600], DENS_W=[1750,3100];
 /* «۴۲۸/۳۰۴» و «۴۵۳-۸۰۰» و «۹۷.۴۳۰» همه یعنی ممیز */
 const numFa=v=>{ const s=String(v).replace(/٬/g,"").trim(), m=/^(\d+)[.,٫\/\-](\d+)$/.exec(s);
   return m?parseFloat(m[1]+"."+m[2]):(parseFloat(s)||0); };
 const plantLetter=txt=>{const p=PLANT_RE.exec(txt||""); return p?PLANT_L[String(p[1]).toLowerCase()]:"";};
+/* در جمله‌ی کار و تعمیر، حرف دستگاه معمولاً تنها می‌آید: «نوار توزین A». اگر دو حرف بیاید نامشخص می‌ماند. */
+function repLetter(s){ const p=plantLetter(s); if(p) return p;
+  const L=[...new Set((toEn(String(s||"")).match(/(?:^|[^a-zA-Z0-9ء-ی])([a-cA-C])(?![a-zA-Z0-9ء-ی])/g)||[])
+    .map(v=>v.replace(/[^a-cA-C]/g,"").toUpperCase()))];
+  return L.length===1?L[0]:""; }
 /* یکسان‌سازی نوشتار پرسنل: «ب تناژ» ← «با تناژ»، «متاژ» ← «متراژ»، «دستگاه B113.4» ← دستگاه B + متراژ ۱۱۳٫۴ */
 function bNorm(s){ return toEn(String(s||"")).replace(/ي/g,"ی").replace(/ك/g,"ک").replace(/ـ/g,"").replace(/‌/g," ")
-  .replace(/متاژ/g,"متراژ").replace(/باز\s*زدم/g,"بار زدم").replace(/بتن\s*زدم/g,"بار زدم")
+  .replace(/متاژ/g,"متراژ").replace(/تنزیم/g,"تنظیم").replace(/باز\s*زدم/g,"بار زدم").replace(/بتن\s*زدم/g,"بار زدم")
   .replace(/بتناژ/g,"با تناژ").replace(/\bب\s+تناژ/g,"با تناژ").replace(/بدستگاه/g,"با دستگاه").replace(/\bب\s+دستگاه/g,"با دستگاه")
   .replace(/درشیفت/g,"در شیفت").replace(/تاساعت/g,"تا ساعت").replace(/نوارشیب\s*دار/g,"نوار شیبدار")
   .replace(/تناژ\s*اصلی\s*بار/g,"تناژ بار").replace(/وزن\s*کل\s*بارگیری/g,"وزن کل")
+  .replace(/([a-zA-Z])\s*\.\s*([a-zA-Z])(?![a-zA-Z])/g,"$1 و $2")   // «قیف بچ A.B» یک جمله است، نه دو جمله
+  .replace(/([a-zA-Z])(?=[ء-ی])/g,"$1 ").replace(/([ء-ی])(?=[a-zA-Z])/g,"$1 ")   // «توزین Aواضافه» ← «توزین A واضافه»
   .replace(/(دستگاه\s*[a-c])\s*(?=\d)/gi,"$1 متراژ ")
   .replace(/(\d)\s*با(?=\s*(?:تناژ|دستگاه))/g,"$1 با "); }
-const bShift=t=>/شب\s*کار|شبکار|شیفت\s*شب|تا\s*ساعت\s*(?:هشت|8)\s*صبح/.test(t)?"شب":/شیفت\s*روز|روز\s*کار/.test(t)?"روز":"";
+const bShift=t=>/شب\s*کار|شبکار|شیفت\s*شب|شب\s*کاری|تا\s*ساعت\s*(?:هشت|8)\s*صبح/.test(t)?"شب":/شیفت\s*روز|روز\s*کار|روزکار/.test(t)?"روز":"";
+/* ---------- شیفت: حدس زده نمی‌شود ----------
+   ترتیب: متن پیام ← شیفت ثابت همان نفر ← الگویی که خودِ کاربر قبلاً تأیید کرده.
+   اگر هیچ‌کدام نبود شیفت خالی می‌ماند و رکورد به صف تأیید می‌رود؛ «روز» فرض نمی‌شود. */
+function shiftLearned(who,time){ if(!who||!time) return null;
+  const h=+toEn(String(time)).slice(0,2); if(isNaN(h)) return null;
+  const r=(S.lex||[]).filter(q=>q.scope==="shift"&&q.who===who&&!q.off&&(+q.n||0)>(+q.miss||0)&&Math.abs((+q.h||0)-h)<=2)
+    .sort((a,b)=>(b.n-b.miss)-(a.n-a.miss))[0];
+  return r?{v:r.type,n:+r.n||0}:null; }
+async function shiftLearn(who,time,val){ if(!who||!val||!LS.get("lexOn",true)) return;
+  const h=+toEn(String(time||"")).slice(0,2); if(isNaN(h)) return;
+  const ex=(S.lex||[]).find(q=>q.scope==="shift"&&q.who===who&&(+q.h||0)===h);
+  if(ex) await save("lex",Object.assign({},ex,ex.type===val?{n:(+ex.n||0)+1,at:Date.now(),off:false}:{miss:(+ex.miss||0)+1,off:(+ex.miss||0)+1>=(+ex.n||0)}));
+  else await save("lex",{id:uid(),scope:"shift",who,h,pat:"ساعت "+h,type:val,n:1,miss:0,at:Date.now(),by:"user"}); }
+function bShiftPick(txt,o){ const t=bShift(txt);
+  if(t) return {shift:t,known:true,src:"متن پیام"};
+  if(o&&o.shift) return {shift:o.shift,known:true,src:"شیفت ثابت این نفر"};
+  const l=o?shiftLearned(o.who,o.time):null;
+  if(l) return {shift:l.v,known:l.n>=3,src:"الگوی آموخته از تأییدهای قبلی"};
+  return {shift:"",known:false,src:""}; }
 /* نشانه‌های دستگاه و شیفت با جای‌شان در متن، تا هر بارگیری نزدیک‌ترین را بردارد */
 function bMarks(t){ const L=[],Sh=[]; let m;
   const re=new RegExp(PLANT_SRC,"gi"); while((m=re.exec(t))) L.push({i:m.index,L:PLANT_L[String(m[1]).toLowerCase()]});
-  const re2=/شب\s*کار|شبکار|شیفت\s*شب|تا\s*ساعت\s*(?:هشت|8)\s*صبح|شیفت\s*روز|روز\s*کار/g;
+  const re2=/شب\s*کار|شبکار|شیفت\s*شب|شب\s*کاری|تا\s*ساعت\s*(?:هشت|8)\s*صبح|شیفت\s*روز|روز\s*کار|روزکار/g;
   while((m=re2.exec(t))) Sh.push({i:m.index,end:re2.lastIndex,v:bShift(m[0])});
   return {L,Sh}; }
 /* شیفتِ هر بارگیری: اگر بلافاصله بعد از واژه‌ی شیفت عدد آمده، مال همان بارگیریِ بعدی است؛ وگرنه مال بارگیریِ قبلی */
@@ -2831,19 +2927,33 @@ function shiftFor(loads,n,marks,txt){
     if(idx===n) return m.v; }
   return ""; }
 const nearest=(arr,i)=>arr.length?arr.reduce((a,b)=>Math.abs(b.i-i)<Math.abs(a.i-i)?b:a):null;
+/* دستگاهِ هر بارگیری: اول حرفی که بین این بارگیری و بارگیریِ بعدی آمده («متراژ ۹۰ با دستگاه B»)،
+   وگرنه آخرین حرفِ پیش از آن («با دستگاه C متراژ ۱۲۰»). پیش از این فقط حرفِ قبلی دیده می‌شد. */
+function letterFor(loads,n,L){ if(!L.length) return null;
+  const a=loads[n].i, b=n+1<loads.length?loads[n+1].i:Infinity;
+  const ins=L.filter(k=>k.i>=a&&k.i<b); if(ins.length) return ins[0];
+  const pv=L.filter(k=>k.i<a); return pv.length?pv[pv.length-1]:L[0]; }
 const before=(arr,i)=>{ const p=arr.filter(k=>k.i<=i); return p.length?p[p.length-1]:(arr[0]||null); };
-/* شماره‌ها را با نقش‌شان (متراژ / تناژ / بی‌برچسب) می‌خواند و جفت می‌کند */
-function bLoads(txt){ const T=[], re=/(\d+(?:[.,٫\/\-]\d+)?)/g; let m;
+/* شماره‌ها را با نقش‌شان (متراژ / تناژ / بی‌برچسب) می‌خواند و جفت می‌کند.
+   عدد بی‌برچسب فقط وقتی متراژ یا تناژ حساب می‌شود که در همان متن دست‌کم یک عدد برچسب‌دار باشد؛
+   وگرنه عددِ لخت (شماره‌ی ردیف، عیار، اسلامپ، تعداد ماشین) اشتباهاً تولید ثبت می‌کرد. */
+function bLoads(txt,skipI){ const T=[], re=/(\d+(?:[.,٫\/\-]\d+)?)/g; let m; let labeled=0;
   let used=0;                                   // جایی که برچسبِ عددِ قبلی تمام شده، تا دوباره خوانده نشود
   while((m=re.exec(txt))){ const pre=txt.slice(Math.max(used,m.index-18),m.index);
     let post=txt.slice(re.lastIndex,re.lastIndex+18); const nd=post.search(/\d/); if(nd>=0) post=post.slice(0,nd);
+    if((skipI||[]).some(k=>k[0]<=m.index&&m.index<k[1])) continue;                 // عددی که بخشی از تاریخ است
     /* برچسبِ قبلِ عدد مقدم است: «دستگاه B متراژ ۱۱۳٫۴ وزن کل ۲۷۲۰۵۰» دو عدد با دو برچسب جداست */
     const preV=/(?:متراژ|متر\s*مکعب)[^\d]{0,10}$/.test(pre), preT=/(?:تناژ|وزن(?:\s*کل)?)[^\d]{0,10}$/.test(pre);
     const mV=/^\s*(متراژ|متر\s*مکعب|مترمکعب|متر(?![ء-ی])|m3)/i.exec(post), mT=/^\s*(کیلوگرم|کیلو|تن(?![ء-ی])|وزن\s*کل|تناژ)/.exec(post);
     const r=preV?"v":preT?"t":mV?"v":mT?"t":"b", kg=/^\s*(?:کیلوگرم|کیلو)/.test(post);
     used=re.lastIndex+((r==="v"&&mV&&!preV)?mV[0].length:(r==="t"&&mT&&!preT)?mT[0].length:0);
-    if(r==="b"&&/^\s*(?:عدد|تا|درصد|سال|نفر|%|ساعت|صبح|نفره)/.test(post)) continue;   // «۳عدد»، «سه تا»
+    if(r==="b"){
+      if(B_POST_SKIP.test(post)) continue;                                          // «۳عدد»، «سه تا»، «اسلامپ ۶»
+      if(B_PRE_SKIP.test(pre)) continue;                                            // «عیار ۴۸۵»، «ردیف ۲»
+      if(/^\s*[.)\-]/.test(post)&&/(^|\n)[\s]*$/.test(pre)) continue; }              // شماره‌ی بندِ فهرست: «۱. ...»
+    else labeled++;
     T.push({v:numFa(m[1]),i:m.index,r,kg}); }
+  if(!labeled) return [];                        // هیچ عددی برچسب ندارد: چیزی به‌عنوان تولید ثبت نمی‌شود
   const out=[]; let cur=null;
   const push=()=>{ if(cur&&(cur.volume||cur.tons)) out.push(cur); cur=null; };
   for(const k of T){ if(!cur) cur={volume:0,tons:0,kg:false,i:k.i};
@@ -2867,15 +2977,25 @@ function bUnit(L){ let v=+L.volume||0, t=+L.tons||0, note="", odd=false, sug=nul
   return {volume:+(+v).toFixed(2),tons:+(+t).toFixed(3),dens:dd?Math.round(dd):null,odd:odd||(dd!=null&&!wide(dd)),note,sug}; }
 function plantByLetter(L){ if(!L) return null; const re=new RegExp("(^|[^a-z])"+L+"([^a-z]|$)","i");
   return S.machines.find(m=>m.type==="بچینگ"&&(re.test(toEn(m.name||""))||String(m.code||"").toUpperCase()===L))||null; }
-/* تاریخ‌های داخل متن: «21 آبان»، «تاریخ 8/19»، «1405.8.21»، «08/22» در ابتدای خط */
+/* «۷/۹» می‌تواند روز/ماه باشد یا ماه/روز؛ آن‌که به تاریخ خودِ پیام نزدیک‌تر است و از آن جلو نمی‌زند برداشته می‌شود */
+function pickDM(a,b,bj){ const c=[];
+  if(a>=1&&a<=31&&b>=1&&b<=12) c.push({d:a,mo:b});
+  if(b>=1&&b<=31&&a>=1&&a<=12&&!(a===b)) c.push({d:b,mo:a});
+  if(!c.length) return null;
+  if(c.length===1) return Object.assign(c[0],{sure:true});
+  const dist=k=>{ const dd=(k.mo-bj.jm)*31+(k.d-bj.jd); return dd>0?dd+400:-dd; };
+  c.sort((p,q)=>dist(p)-dist(q));
+  return Object.assign(c[0],{sure:dist(c[1])-dist(c[0])>=10}); }
+/* تاریخ‌های داخل متن: «21 آبان»، «تاریخ 8/19»، «گزارش 7/9»، «1405.8.21»، «08/22» در ابتدای خط */
 function dateMarks(t,base){ const bj=isoToJ(base), marks=[]; let m;
   const re=new RegExp("(\\d{1,2})\\s*(?:ام\\s*)?("+J_MONTHS.flat().join("|")+")(?![\\u0621-\\u06CC])","g");
-  while((m=re.exec(t))){ const mo=J_MONTHS.findIndex(a=>a.includes(m[2]))+1; if(+m[1]>=1&&+m[1]<=31) marks.push({i:m.index,end:re.lastIndex,d:+m[1],mo,y:0}); }
-  const re2=/(^|\n)[ \t]*(?:(?:با\s*)?(?:سلام|درود|خسته\s*نباشید|سلام\s*علیکم)[\s،,.:ـ]*)?(?:(?:تاریخ|مورخ[هۀ]?)[ \t]*[:：]?[ \t]*)?(?:(1[34]\d{2})[ \t]*[.\/\-][ \t]*)?(\d{1,2})[ \t]*[.\/\-][ \t]*(\d{1,2})(?![\d.\/٫,])(?![ \t]*(?:متر|تن|لیتر|کیلو|m))/g;
-  while((m=re2.exec(t))){ const mo=+m[3], d=+m[4]; if(mo>=1&&mo<=12&&d>=1&&d<=31) marks.push({i:m.index+m[1].length,end:re2.lastIndex,d,mo,y:m[2]?+m[2]:0}); }
+  while((m=re.exec(t))){ const mo=J_MONTHS.findIndex(a=>a.includes(m[2]))+1; if(+m[1]>=1&&+m[1]<=31) marks.push({i:m.index,end:re.lastIndex,d:+m[1],mo,y:0,sure:true}); }
+  const re2=/(^|\n)[ \t]*(?:(?:با\s*)?(?:سلام|درود|خسته\s*نباشید|سلام\s*علیکم)[\s،,.:ـ]*)?(?:(?:تاریخ|مورخ[هۀ]?|گزارش(?:\s*روز)?)[ \t]*[:：]?[ \t]*)?(?:(1[34]\d{2})[ \t]*[.\/\-][ \t]*)?(\d{1,2})[ \t]*[.\/\-][ \t]*(\d{1,2})(?![\d.\/٫,])(?![ \t]*(?:متر|تن|لیتر|کیلو|m))/g;
+  while((m=re2.exec(t))){ const p=m[2]?{d:+m[4],mo:+m[3],sure:true}:pickDM(+m[3],+m[4],bj);
+    if(p&&p.mo>=1&&p.mo<=12&&p.d>=1&&p.d<=31) marks.push({i:m.index+m[1].length,end:re2.lastIndex,d:p.d,mo:p.mo,y:m[2]?+m[2]:0,sure:p.sure}); }
   const re3=/(1[34]\d{2})[ \t]*[.\/\-][ \t]*(\d{1,2})[ \t]*[.\/\-][ \t]*(\d{1,2})(?![\d.\/٫,])/g;   // تاریخ کامل، هر جای متن
   while((m=re3.exec(t))){ const mo=+m[2], d=+m[3];
-    if(mo>=1&&mo<=12&&d>=1&&d<=31&&!marks.some(k=>Math.abs(k.i-m.index)<6)) marks.push({i:m.index,end:re3.lastIndex,d,mo,y:+m[1]}); }
+    if(mo>=1&&mo<=12&&d>=1&&d<=31&&!marks.some(k=>Math.abs(k.i-m.index)<6)) marks.push({i:m.index,end:re3.lastIndex,d,mo,y:+m[1],sure:true}); }
   marks.sort((a,b)=>a.i-b.i);
   for(const k of marks){ const jy=k.y||(k.mo>bj.jm+1?bj.jy-1:bj.jy); try{ k.date=jToIso(jy,k.mo,k.d); }catch(e){ k.date=base; } }
   return marks; }
@@ -2885,28 +3005,32 @@ function batchSmsParse(body,baseIso,opt){
   const rows=[];
   for(const {k,txt} of cut){
     const sent=txt.split(/\.(?!\d)|\n|؛/).map(x=>x.trim()).filter(Boolean);
-    /* جمله‌ای که کار است نه بارگیری: تعمیر، نصب، تمیزکاری، شمارش و تحویل انبار */
+    /* جمله‌ای که کار است نه بارگیری: تعمیر، نصب، نظافت، برش، شمارش و تحویل انبار */
     const reps=sent.filter(x=>REPAIR_KW.test(x)&&!/متراژ|تناژ|وزن\s*کل|\d\s*متر(?![ء-ی])/.test(x))
-      .map(x=>({text:x.replace(/^[\s:،\-–و]+/,""),letter:plantLetter(x)}));
+      .map(x=>({text:x.replace(/^[\s:،\-–و]+/,""),letter:repLetter(x)}));
     const rest=sent.filter(x=>!reps.some(r=>x.includes(r.text))).join(" . ");
     const mk_=bMarks(rest), day=k?k.date:base, text=txt.replace(/^[\s:،\-–.]+/,"").replace(/\s+/g," ").trim();
+    const dnote=k&&!k.sure?"تاریخ متن روز/ماه یا ماه/روز بودنش قطعی نیست؛ تأیید لازم است.":"";
     const loads=bLoads(rest);
     if(!loads.length){
-      const L=plantLetter(rest), mc=plantByLetter(L);
-      if(text||reps.length) rows.push({date:day,letter:L,machineId:mc?mc.id:"",volume:0,tons:0,dens:null,odd:false,note:"",sug:null,
-        shift:bShift(txt)||o.shift||"روز",shiftKnown:!!bShift(txt)||!!o.shift,reps,text});
+      const L=plantLetter(rest)||(reps.length===1?reps[0].letter:""), mc=plantByLetter(L), sp=bShiftPick(txt,o);
+      if(text||reps.length) rows.push({date:day,letter:L,machineId:mc?mc.id:"",volume:0,tons:0,dens:null,odd:false,note:dnote,sug:null,
+        shift:sp.shift,shiftKnown:sp.known,shiftSrc:sp.src,dateSure:!k||k.sure,reps,text});
       continue; }
     loads.forEach((ld,n)=>{
-      const u=bUnit(ld), lm=before(mk_.L,ld.i), sv=shiftFor(loads,n,mk_.Sh,rest), mc=plantByLetter(lm?lm.L:"");
+      const u=bUnit(ld), lm=letterFor(loads,n,mk_.L), sv=shiftFor(loads,n,mk_.Sh,rest), mc=plantByLetter(lm?lm.L:"");
+      const sp=sv?{shift:sv,known:true,src:"متن پیام"}:bShiftPick(txt,o);
       rows.push(Object.assign({date:day,letter:lm?lm.L:"",machineId:mc?mc.id:"",
-        shift:sv||o.shift||"روز",shiftKnown:!!sv||!!o.shift,
-        reps:n===0?reps:[],text:loads.length>1?`${text} (بارگیری ${fa(n+1)} از ${fa(loads.length)})`:text},u)); }); }
+        shift:sp.shift,shiftKnown:sp.known,shiftSrc:sp.src,dateSure:!k||k.sure,
+        reps:n===0?reps:[],text:loads.length>1?`${text} (بارگیری ${fa(n+1)} از ${fa(loads.length)})`:text},u,
+        dnote?{note:[u.note,dnote].filter(Boolean).join(" • ")}:{})); }); }
   return rows.filter(x=>x.text||x.volume||x.tons||x.reps.length); }
-const bParse=x=>batchSmsParse(x.body,x.rdate||x.date,{shift:(S.contacts.find(c=>c.id===x.contactId)||{}).shift||""});
+const bParse=x=>{ const c=S.contacts.find(k=>k.id===x.contactId)||null;
+  return batchSmsParse(x.body,x.rdate||x.date,{shift:(c||{}).shift||"",who:x.contactId||"",time:x.time||""}); };
 function isBatchSms(x){ const c=S.contacts.find(k=>k.id===x.contactId), sg=bParse(x), op=c&&roleOf(c)==="اپراتور بچینگ";
   if(!BATCH_KW.test(bNorm(x.body))&&!op) return false;
   return sg.some(g=>op?(g.letter||g.volume>0||g.tons>0||g.reps.length):((g.volume>0&&g.tons>0)||g.letter)); }
-function batchSmsPreview(x){ return bParse(x).map(g=>`<div class="m">• ${jal(g.date)} ${g.shift==="شب"?"شب":"روز"}${g.shiftKnown?"":" (شیفت حدسی)"} — ${g.letter?"دستگاه "+g.letter+(g.machineId?"":" (در ماشین‌آلات پیدا نشد)"):"دستگاه نامشخص"}${g.volume?` • ${f1(g.volume)} م³`:" • بدون متراژ"}${g.tons?` • ${f1(g.tons)} تن`:""}${g.dens?` • ${fa(g.dens)} kg/m³${g.odd?' <span class="tag due">چگالی غیرعادی</span>':""}`:""}${g.reps.length?` • ${fa(g.reps.length)} کار/تعمیر`:""}${g.note?`<br><span style="color:var(--bad)">${esc(g.note)}</span>`:""}</div>`).join(""); }
+function batchSmsPreview(x){ return bParse(x).map(g=>`<div class="m">• ${jal(g.date)}${g.dateSure===false?' <span class="tag due">تاریخ نامطمئن</span>':""} ${g.shift?g.shift:'<span class="tag due">شیفت نامشخص</span>'}${g.shift&&!g.shiftKnown?` <span class="tag soon">از ${esc(g.shiftSrc||"الگو")}</span>`:""} — ${g.letter?"دستگاه "+g.letter+(g.machineId?"":" (در ماشین‌آلات پیدا نشد)"):"دستگاه نامشخص"}${g.volume?` • ${f1(g.volume)} م³`:(g.reps.length&&!g.tons?"":" • بدون متراژ")}${g.tons?` • ${f1(g.tons)} تن`:""}${g.dens?` • ${fa(g.dens)} kg/m³${g.odd?' <span class="tag due">چگالی غیرعادی</span>':""}`:""}${g.reps.length?`<br>کار و تعمیر: ${g.reps.map(r=>esc(r.text)+(r.letter?" ("+r.letter+")":"")).join(" • ")}`:""}${g.note?`<br><span style="color:var(--bad)">${esc(g.note)}</span>`:""}</div>`).join(""); }
 function smsItem(x){const st_=x.status==="new"?'<span class="tag soon">جدید</span>':x.status==="done"?`<span class="tag ok">${x.auto?"ثبت خودکار":"ثبت شد"}</span>`:'<span class="tag">بایگانی</span>';
   const k=smsKind(x), canRev=x.status==="done";
   return `<div class="item"><div class="t"><input type="checkbox" data-smssel="${x.id}" style="width:auto;margin-inline-end:6px" aria-label="انتخاب برای ادغام">${esc(x.driver||x.phone||"ناشناس")}<span class="tag ${SMS_C[x.type]||""}">${SMS_T[x.type]||x.type}</span>${st_}${x.merged?`<span class="tag">ادغام ${fa(x.merged)} پیام</span>`:""}</div>
@@ -2922,7 +3046,7 @@ function smsItem(x){const st_=x.status==="new"?'<span class="tag soon">جدید<
     <select data-smst="${x.id}">${Object.entries(SMS_T).map(([kk,v])=>`<option value="${kk}" ${x.type===kk?"selected":""}>${v}</option>`).join("")}</select>
     <select data-smsc="${x.id}"><option value="">علت —</option>${FSTOP.map(c=>`<option ${x.cause===c?"selected":""}>${c}</option>`).join("")}</select>
     <input data-smsm="${x.id}" type="text" inputmode="numeric" placeholder="مدت (دقیقه)" value="${x.minutes||""}">
-    <select data-smsmc="${x.id}"><option value="">دستگاه —</option>${S.machines.map(m=>`<option value="${m.id}" ${x.machineId===m.id?"selected":""}>${esc(m.name)}</option>`).join("")}</select></div></details>`:""}
+    <select data-smsmc="${x.id}">${smsMachOpts(x,x.machineId)}</select></div></details>`:""}
    <div class="row" style="margin-top:7px">${x.status==="new"&&k?`<button class="primary" data-sms2="${k}" data-sid="${x.id}">${SMS_BTN[k]}</button>`:""}
     ${x.status==="new"&&(x.type==="stop"||x.type==="fault")?`<button class="ghost" data-sms2="stop" data-sid="${x.id}">ثبت توقف تولید</button>`:""}
     ${x.status==="new"?`<button class="ghost" data-sms2="ok" data-sid="${x.id}">بایگانی</button>`:""}
@@ -2947,14 +3071,17 @@ function vSms(){const P=SMSP(), t=todayISO(), a=smsAgg(addDays(t,-29),t), tot=su
    <label style="display:flex;gap:8px;align-items:center"><input id="smsAi" type="checkbox" style="width:auto" ${LS.get("smsAi",true)?"checked":""}> کمک گرفتن از دستیار برای پیام‌های نامشخص</label>
    <label style="display:flex;gap:8px;align-items:center"><input id="smsNotify" type="checkbox" style="width:auto" ${LS.get("smsNotify",true)?"checked":""}> اعلان پیام پرسنل وقتی اپ بسته است</label>
    <label style="display:flex;gap:8px;align-items:center"><input id="segOn" type="checkbox" style="width:auto" ${SEG_ON()?"checked":""}> شکستن پیام به قطعه و جدا کردن تعارف و اصلاح</label>
+   <label style="display:flex;gap:8px;align-items:center"><input id="smsJoinOn" type="checkbox" style="width:auto" ${LS.get("smsJoin",true)?"checked":""}> چسباندن خودکار پیام‌های تکه‌شده‌ی یک فرستنده</label>
    <div class="row" style="margin-top:8px"><button class="ghost" id="aiSeg">تحلیل قطعه‌های نامشخص با دستیار</button><button class="ghost" id="verAll">تطبیق با GPS</button></div>
    <div class="grid2" style="margin-top:8px"><div><label>حد اطمینان برای ثبت خودکار (٪)</label><input id="segConf" type="text" inputmode="numeric" min="30" max="95" value="${+LS.get("segConf",60)}"></div>
-    <div><label>اختلاف زمانی مجاز با GPS (دقیقه)</label><input id="verTol" type="text" inputmode="numeric" min="5" max="180" value="${+LS.get("verTol",30)}"></div></div>
+    <div><label>اختلاف زمانی مجاز با GPS (دقیقه)</label><input id="verTol" type="text" inputmode="numeric" min="5" max="180" value="${+LS.get("verTol",30)}"></div>
+    <div><label>فاصله‌ی مجاز تکه‌های یک پیام (ثانیه)</label><input id="smsJoinSec" type="text" inputmode="numeric" value="${+LS.get("smsJoinSec",240)}"></div></div>
    <div class="row" style="margin-top:8px"><button class="ghost" id="saveSeg">ذخیره آستانه‌ها</button></div>
    <div class="note" style="margin-top:6px">هر چیزی که زیر حد اطمینان باشد به «صف تأیید» می‌رود و در هیچ عدد و شاخصی شمرده نمی‌شود. اعداد همیشه از متن خود پیامک خوانده می‌شوند، نه از دستیار.</div>
    <div class="note" style="margin-top:6px">فقط پیامک شماره‌هایی که پایین ثبت کرده‌ای خوانده می‌شود و بقیه پیامک‌هایت وارد اپ نمی‌شوند. وقتی اپ باز است پیام‌ها خودکار وارد می‌شوند و وقتی بسته است، با باز کردن اپ.</div></div>
   ${vMissing()}
   ${vQueue()}
+  ${vRecheck()}
   ${vCases()}
   <div class="card"><h3>پیام‌ها</h3>
    <div class="chips">${[["new",`جدید ${fa(nNew)}`],["all","همه"],...Object.keys(SMS_T).filter(k=>k==="report"||S.sms.some(x=>x.type===k)).map(k=>[k,SMS_T[k]])].map(([k,n])=>`<button class="chip ${smsF===k?"on":""}" data-smsf="${k}">${n}</button>`).join("")}</div>
@@ -3000,14 +3127,27 @@ async function smsConvert(kind,x,quiet,col){
   if(kind==="stopnote"){ if(!(+x.minutes>0)){ say("مدت توقف در متن پیام نیامده است. «اصلاح دستی و دقیق‌تر کردن این گزارش» را باز کن و مدت توقف را بنویس."); return false; } return done(`${fa(x.minutes)} دقیقه توقف (${x.cause||"سایر"}) در گزارش توقف‌های ${who} حساب شد.`); }
   if(kind==="batch"){ if(!needC()) return false; const segs=bParse(x); let nv=0, na=0, nr=0; if(!segs.length) return false;
     const own=S.contacts.find(k=>k.id===x.contactId), ownM=own&&(S.machines.find(q=>q.id===own.machineId)||{}).type==="بچینگ"?own.machineId:"";
+    const shF=x.shiftFix||"";                                           // شیفتی که خودِ کاربر در صف تأیید انتخاب کرده
+    /* شیفت حدس زده نمی‌شود: اگر نه در متن آمده، نه شیفت ثابت این نفر است و نه کاربر انتخابش کرده،
+       تولید ثبت نمی‌شود و قطعه در صف تأیید می‌ماند تا روز یا شب تعیین شود. */
+    if(!shF&&segs.some(g=>!g.shift&&(g.volume>0||!g.reps.length))){
+      say("شیفت این گزارش در متن نیامده است. در «اصلاح دستی و دقیق‌تر کردن این گزارش» روز یا شب را انتخاب کن."); return false; }
+    if(segs.some(g=>g.dateSure===false)&&!x.rdate){
+      say("تاریخ متن («۷/۹») می‌تواند روز/ماه باشد یا ماه/روز. در «اصلاح دستی» تاریخ گزارش را تأیید کن."); return false; }
     for(let i=0;i<segs.length;i++){ const g=segs[i], mid=g.machineId||(segs.length===1?x.machineId:"")||ownM;
       const vol=(segs.length===1&&+x.volFix>0)?+x.volFix:g.volume;      // متراژ اصلاح‌شده‌ی تأییدشده‌ی کاربر
+      const tn=(segs.length===1&&+x.tonsFix>0)?+x.tonsFix:g.tons;
+      const sh=shF||g.shift;
       if(vol>0||!g.reps.length){ if(!days_.includes(g.date)) days_.push(g.date); if(vol>0) nv++; else na++;
-        await mk("opprod",{id:"s_"+x.id+"_"+i,date:g.date,shift:g.shift,machineId:mid,contactId:x.contactId,volume:vol||0,tons:g.tons||0,grade:"",note:g.text,src:"sms",dens:g.dens||0,flag:g.odd?"چگالی غیرعادی":""}); }
+        await mk("opprod",{id:"s_"+x.id+"_"+i,date:g.date,shift:sh,machineId:mid,contactId:x.contactId,volume:vol||0,tons:tn||0,grade:"",note:g.text,src:"sms",dens:g.dens||0,flag:g.odd?"چگالی غیرعادی":""}); }
+      /* کارهای اوپراتور (تعمیر، نظافت، نصب، برش) هر کدام یک رکورد جدا در سوابق همان دستگاه بچینگ */
+      /* شناسه‌ی ثابت از روی پیام و جای جمله: ثبت دوباره‌ی همان پیام کار تکراری نمی‌سازد */
+      let j=0;
       for(const r of g.reps){ const pm=plantByLetter(r.letter); nr++;
-        await mk("log",{id:uid(),machineId:pm?pm.id:mid,date:g.date,title:r.text,kind:"oprepair",by:x.contactId,cost:0,src:"sms"}); } }
+        await mk("log",{id:"sr_"+x.id+"_"+i+"_"+(j++),machineId:pm?pm.id:mid,date:g.date,title:r.text,kind:"oprepair",by:x.contactId,cost:0,src:"sms",shift:sh||""}); } }
+    if(shF&&!segs.some(g=>g.shiftKnown)) await shiftLearn(x.contactId,x.time,shF);   // انتخاب کاربر، آموخته می‌شود
     for(const d of days_) await syncProdDay(d);
-    return done(`${fa(nv)} ثبت تولید${na?"، "+fa(na)+" فعالیت بدون متراژ":""}${nr?" و "+fa(nr)+" تعمیر":""} برای ${who||"اوپراتور"} در بچینگ ثبت شد.`,"opprod"); }
+    return done(`${fa(nv)} ثبت تولید${na?"، "+fa(na)+" فعالیت بدون متراژ":""}${nr?" و "+fa(nr)+" کار و تعمیر":""} برای ${who||"اوپراتور"} در بچینگ ثبت شد.`,"opprod"); }
   if(kind==="fault"){ if(!needM()) return false; const fid=uid(), dupF=S.faults.find(f=>f.machineId===x.machineId&&f.date===x.date&&f.status!=="fixed"&&/گزارش پیامکی/.test(f.notes||""));
     if(dupF){ await ch("faults",dupF,Object.assign({},dupF,{notes:dupF.notes+"\n"+note,stopped:dupF.stopped||!!x.minutes||!!x.sleep,sleep:dupF.sleep||!!x.sleep,downH:Math.max(+dupF.downH||0,x.minutes?+(x.minutes/60).toFixed(1):0)}));
       if(x.sleep&&mm&&mm.status==="فعال") await ch("machines",mm,Object.assign({},mm,{status:"در تعمیر"}));
@@ -4232,7 +4372,17 @@ function vOps(){const {f,t}=repRange(), RA=S.opprod.filter(x=>inR(x.date,f,t)), 
      :'<div class="empty">در این بازه تولیدی برای اوپراتورها ثبت نشده.</div>'}
    ${RA.length?`<details style="margin-top:8px"><summary>آخرین ثبت‌ها و فعالیت‌ها</summary>${[...RA].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20).map(x=>`<div class="item"><div class="t">${esc(cName(x.contactId))} • ${x.machineId?esc(mName(x.machineId)):"دستگاه نامشخص"} • ${+x.volume>0?f1(x.volume)+" م³"+(x.tons?" • "+f1(x.tons)+" تن":""):"فعالیت"}${x.src==="sms"?'<span class="tag">پیامک</span>':""}</div><div class="m">${jal(x.date)} • شیفت ${esc(x.shift||"روز")}${x.grade?" • "+esc(x.grade):""}${x.note?" • "+esc(x.note):""}</div>
      <div class="row" style="margin-top:6px"><button class="danger" data-opdel="${x.id}">حذف</button></div></div>`).join("")}</details>`:""}
-   ${reps.length?`<details style="margin-top:8px"><summary>تعمیرات انجام‌شده توسط اوپراتورها</summary>${reps.map(l=>`<div class="item"><div class="t">${esc(l.title)}</div><div class="m">${jal(l.date)} • ${esc(cName(l.by))} • ${esc(mName(l.machineId))}</div></div>`).join("")}</details>`:""}</div>
+   </div>
+  <div class="card"><h3>کار و تعمیر بچینگ${reps.length?`<span class="tag">${fa(reps.length)} مورد</span>`:""}</h3>
+   <div class="note">کارهایی که اوپراتورها روی خودِ بچینگ انجام داده‌اند: تعمیر، تنظیم، نصب، برش، لوله‌کشی و نظافت. از متن پیامک یا از فرم دستی بالا ثبت می‌شود. پرونده‌ی رسمی تعمیرات در آلکا می‌ماند.</div>
+   ${reps.length?plants.filter(p=>reps.some(l=>l.machineId===p.id)).concat([{id:"",name:"دستگاه نامشخص"}])
+     .filter(p=>reps.some(l=>(l.machineId||"")===p.id)).map(p=>{ const G=reps.filter(l=>(l.machineId||"")===p.id).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+     return `<details open style="margin-top:8px"><summary><b>${esc(p.name)}</b> (${fa(G.length)})</summary>
+      ${G.slice(0,40).map(l=>`<div class="item"><div class="t">${esc(l.title)}${l.src==="sms"?'<span class="tag">از پیامک</span>':""}</div>
+       <div class="m">${jal(l.date)}${l.shift?" • شیفت "+esc(l.shift):""} • ${esc(cName(l.by)||"نامشخص")}</div>
+       <div class="row" style="margin-top:6px"><button class="ghost" data-edrec="log|${esc(String(l.id))}">اصلاح</button><button class="danger" data-oprdel="${esc(String(l.id))}">حذف</button></div></div>`).join("")}
+      ${G.length>40?`<div class="m">${fa(G.length-40)} مورد دیگر در این بازه ثبت شده است.</div>`:""}</details>`; }).join("")
+     :'<div class="empty">در این بازه کار یا تعمیری برای بچینگ ثبت نشده.</div>'}</div>
   <div class="card"><h3>موجودی سیمان هر سیلو</h3>
    ${SILOS.map(([c,n,cap])=>{const l=siloLast(c), q=l?+l.qty:0, pc=Math.round(q/cap*100); return `<div class="item"><div class="t">${n}${l?`<span class="tag ${pc<15?"due":pc<30?"soon":"ok"}">${fa(pc)}٪</span>`:""}</div>
      <div class="m">${l?`${f1(q)} از ${fa(cap)} تن • ${jal(l.date)}`:"شمارشی ثبت نشده"}</div>
@@ -4326,7 +4476,7 @@ async function syncProdDay(d){const O=S.opprod.filter(x=>x.date===d&&+x.volume>0
 /* ---------- اصلاح رویدادهای ثبت‌شده: ویرایش یا حذف هر رکورد ---------- */
 let edCol="faults", edQ="";
 const ED_COLS={faults:"خرابی‌ها",sms:"پیامک‌ها",fuel:"سوخت‌گیری",trips:"سرویس‌ها",stops:"توقف تولید",opprod:"تولید اوپراتور",prod:"تولید روزانه",pumpjobs:"پمپاژ",washes:"شستشو",jobs:"کار محوطه",att:"حضور و غیاب",parts:"قطعات",returns:"بتن برگشتی",scores:"کسری کارکرد",log:"سابقه‌ی دستگاه",incidents:"حوادث",receipts:"ورود مصالح",counts:"شمارش مواد",silos:"سیلو",tasks:"کارها"};
-const ED_LBL={date:"تاریخ",machineId:"دستگاه",pumpId:"پمپ",tractorId:"کشنده",contactId:"شخص",by:"انجام‌دهنده",title:"عنوان",notes:"توضیح",note:"توضیح",desc:"شرح",status:"وضعیت",downH:"ساعت توقف / خواب",minutes:"مدت (دقیقه)",min:"مدت (دقیقه)",dur:"مدت (دقیقه)",liters:"لیتر",cost:"هزینه (تومان)",volume:"حجم (م³)",tons:"تناژ",m3:"متراژ (م³)",kind:"نوع",type:"نوع",cause:"علت",cat:"دسته",site:"مقصد / مبدأ",material:"نوع بار",driver:"راننده",station:"جایگاه",fromT:"از ساعت",toT:"تا ساعت",atT:"ساعت اعلام‌شده در متن",shift:"شیفت",grade:"عیار",qty:"تعداد / مقدار",price:"قیمت واحد",name:"نام",customer:"پروژه",section:"مقطع",hours:"ساعت کار",body:"متن پیام",fixedDate:"تاریخ رفع",usage:"کارکرد",reject:"برگشتی (م³)",downtime:"توقف (دقیقه)",silo:"سیلو",norm:"نُرم",done:"انجام‌شده",stopped:"باعث توقف شد",sleep:"اعلام خواب",tDepart:"زمان حرکت",tArrive:"زمان رسیدن",tUnload:"پایان تخلیه",tReturn:"زمان برگشت",n:"تعداد سرویس",rdate:"تاریخ گزارش",time:"ساعت",fate:"سرنوشت",workers:"کارگران",minus:"امتیاز منفی",km:"کیلومتر",att:"نوع مرخصی",area:"محل",supplier:"تأمین‌کننده",quality:"کیفیت",due:"موعد",priority:"اولویت",pump:"نام پمپ",stage:"مرحله"};
+const ED_LBL={date:"تاریخ",machineId:"دستگاه",pumpId:"پمپ",tractorId:"کشنده",contactId:"شخص",by:"انجام‌دهنده",title:"عنوان",notes:"توضیح",note:"توضیح",desc:"شرح",status:"وضعیت",downH:"ساعت توقف / خواب",minutes:"مدت (دقیقه)",min:"مدت (دقیقه)",dur:"مدت (دقیقه)",liters:"لیتر",cost:"هزینه (تومان)",volume:"حجم (م³)",tons:"تناژ",m3:"متراژ (م³)",kind:"نوع",type:"نوع",cause:"علت",cat:"دسته",site:"مقصد / مبدأ",material:"نوع بار",driver:"راننده",station:"جایگاه",fromT:"از ساعت",toT:"تا ساعت",atT:"ساعت اعلام‌شده در متن",shift:"شیفت",shiftFix:"شیفت تأییدشده",volFix:"متراژ تأییدشده (م³)",tonsFix:"تناژ تأییدشده (تن)",grade:"عیار",qty:"تعداد / مقدار",price:"قیمت واحد",name:"نام",customer:"پروژه",section:"مقطع",hours:"ساعت کار",body:"متن پیام",fixedDate:"تاریخ رفع",usage:"کارکرد",reject:"برگشتی (م³)",downtime:"توقف (دقیقه)",silo:"سیلو",norm:"نُرم",done:"انجام‌شده",stopped:"باعث توقف شد",sleep:"اعلام خواب",tDepart:"زمان حرکت",tArrive:"زمان رسیدن",tUnload:"پایان تخلیه",tReturn:"زمان برگشت",n:"تعداد سرویس",rdate:"تاریخ گزارش",time:"ساعت",fate:"سرنوشت",workers:"کارگران",minus:"امتیاز منفی",km:"کیلومتر",att:"نوع مرخصی",area:"محل",supplier:"تأمین‌کننده",quality:"کیفیت",due:"موعد",priority:"اولویت",pump:"نام پمپ",stage:"مرحله"};
 const ED_SKIP=["id","u","photos","made","rev","days","ts","ai","auto","edited","noAuto","linked","phone","src","autoNote","merged","taskId","gpsDest","rejAuto","fuel","created","rot","gpsKm","gpsStop","gpsFuelMin","late","interval","usageInterval"];
 const ED_DATES=["date","rdate","fixedDate","due"];
 const edSummary=r=>[r.title||r.name||r.customer||r.site||(r.body?String(r.body).replace(/\s+/g," ").slice(0,50):"")||r.type||r.status||"",r.machineId?mName(r.machineId):"",r.contactId?cName(r.contactId):"",+r.downH?fa(r.downH)+" ساعت توقف":"",+(r.minutes||r.min)?fa(r.minutes||r.min)+" دقیقه":"",+r.volume?f1(r.volume)+" م³":"",+r.m3?f1(r.m3)+" م³":"",+r.tons?f1(r.tons)+" تن":"",+r.liters?fa(r.liters)+" لیتر":""].filter(Boolean).join(" • ");
@@ -6017,6 +6167,7 @@ document.addEventListener("click",async e=>{
     if(!o.machineId||!o.contactId) return alert("دستگاه و اوپراتور را انتخاب کنید."); if(!(o.volume>0)) return alert("حجم تولید را وارد کنید.");
     await save("opprod",o); await syncProdDay(o.date); return; }
   if(b.dataset.opdel){ const x=S.opprod.find(r=>r.id===b.dataset.opdel); if(!x||!confirm("این ثبت حذف شود؟")) return; await del("opprod",x.id); await syncProdDay(x.date); return; }
+  if(b.dataset.oprdel){ const x=S.log.find(r=>r.id===b.dataset.oprdel); if(!x||!confirm("این کار یا تعمیر بچینگ حذف شود؟")) return; await del("log",x.id); return; }
   if(b.id==="addOpRep"){ const o={id:uid(),machineId:gv("orm"),date:todayISO(),title:gv("ort"),kind:"oprepair",by:gv("orc"),cost:0};
     if(!o.title) return alert("شرح تعمیر را بنویسید."); await save("log",o); return; }
   if(b.id==="addSilo"){ const d=gv("sld")||todayISO(), vals=SILOS.map(([c])=>[c,toEn(gv("sl_"+c))]).filter(v=>v[1]!==""&&!isNaN(+v[1]));
@@ -6094,7 +6245,7 @@ document.addEventListener("click",async e=>{
   if(b.dataset.smsdel){ const x=S.sms.find(y=>y.id===b.dataset.smsdel); if(!x) return;
     if(!confirm(x.status==="done"&&(x.made||[]).length?"پیام حذف شود؟ رکوردهایی که از آن ثبت شده سر جایشان می‌مانند (برای حذف آن‌ها اول «لغو ثبت» را بزن).":"این پیام حذف شود؟")) return;
     await del("sms",x.id); return; }
-  if(b.id==="saveSeg"){ LS.set("segConf",Math.min(95,Math.max(30,+toEn(gv("segConf"))||60))); LS.set("verTol",Math.min(180,Math.max(5,+toEn(gv("verTol"))||30))); alert("ذخیره شد."); render(); return; }
+  if(b.id==="saveSeg"){ LS.set("segConf",Math.min(95,Math.max(30,+toEn(gv("segConf"))||60))); LS.set("verTol",Math.min(180,Math.max(5,+toEn(gv("verTol"))||30))); LS.set("smsJoinSec",Math.min(1800,Math.max(30,+toEn(gv("smsJoinSec"))||240))); alert("ذخیره شد."); render(); return; }
   if(b.id==="aiSeg"){ b.disabled=true; await aiExtract(true); b.disabled=false; return; }
   if(b.id==="verAll"){ b.disabled=true; const n=await verifAll(); alert(n?fa(n)+" گزارش با GPS تطبیق داده شد.":"گزارش تطبیق‌نشده‌ای نمانده."); b.disabled=false; return; }
   if(b.dataset.segrun){ const x=S.sms.find(y=>y.id===b.dataset.segrun); if(!x) return; b.disabled=true; await smsProcess(x,false); render(); return; }
@@ -6365,6 +6516,7 @@ document.addEventListener("change",async e=>{const el=e.target;
   if(el&&el.id==="smsNotify"){ LS.set("smsNotify",el.checked); pushWatch(); }
   if(el&&el.id==="smsAuto") LS.set("smsAuto",el.checked);
   if(el&&el.id==="segOn"){ LS.set("segOn",el.checked); render(); return; }
+  if(el&&el.id==="smsJoinOn"){ LS.set("smsJoin",el.checked); render(); return; }
   if(el&&el.dataset&&el.dataset.pdset){ const d=S.pdocs.find(x=>x.id===el.dataset.pdset);
     if(!d||!el.value) return;
     await save("pdocs",Object.assign({},d,{pumpId:el.value}));
@@ -6384,7 +6536,7 @@ document.addEventListener("change",async e=>{const el=e.target;
         if(!t2.length) u.rdate=null;
         else if(t2.length===3&&t2[0]>1300&&t2[1]>=1&&t2[1]<=12&&t2[2]>=1&&t2[2]<=31) u.rdate=jToIso(t2[0],t2[1],t2[2]);
         else { try{ tdToast("تاریخ را مثل ۱۴۰۵/۰۹/۰۱ بنویس."); }catch(e){} return; } }
-      else if(["minutes","liters","cost","n","km","tons","volFix"].indexOf(fk)>=0){ const v=+toEn(el.value)||0; u[fk]=v>0?v:null; }
+      else if(["minutes","liters","cost","n","km","tons","volFix","tonsFix"].indexOf(fk)>=0){ const v=+toEn(el.value)||0; u[fk]=v>0?v:null; }
       else u[fk]=el.value||null;
       await save("smsSeg",Object.assign({},sg,u)); }
     return; }
