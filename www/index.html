@@ -866,7 +866,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.0.52";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="1.0.53";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck"];
 const S={sheets:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -3791,7 +3791,7 @@ async function tryUnlock(){
   const r=await pwOk(u,v);
   if(r===null){ pinMsg("رمز این کاربر روی این دستگاه قابل بررسی نیست. از ادمین بخواه رمز را دوباره تنظیم کند."); return; }
   if(!r){ f.n++; if(f.n>=5){ f.till=Date.now()+60000; f.n=0; } uFail[u.id]=f;
-    await uLog("fail",u.name||u.user,u.id); pinMsg("رمز درست نیست."+(u.must?" رمز اولیه‌ی این حساب ۱۲۳۴ است.":"")+(f.till>Date.now()?" یک دقیقه قفل شد.":"")); return; }
+    await uLog("fail",u.name||u.user,u.id); pinMsg("رمز درست نیست."+(u.must?" این حساب هنوز رمز موقتش را عوض نکرده؛ اگر رمز را نداری از ادمین بخواه از پنل کاربران رمزت را به ۱۲۳۴ برگرداند.":"")+(f.till>Date.now()?" یک دقیقه قفل شد.":"")); return; }
   uFail[u.id]={n:0,till:0};
   ME=u; sesSave(); lockUser=""; lockHide();
   u.last=Date.now(); try{ await DBS.set("users",S.users); }catch(e){}
@@ -7419,6 +7419,7 @@ function vUsers(){
       ${L.length?`<button class="ghost" data-um="plateuser">نام کاربری خودکار (پلاک / ۴ رقم موبایل)</button>`:""}
       ${L.some(u=>u.role!=="admin")?`<button class="ghost" data-um="pinreset">بازنشانی رمز همه به ۱۲۳۴</button>`:""}
     </div>
+    ${L.some(u=>u.must&&!u.last)?`<div class="note" style="margin-top:8px;color:var(--due)">${fa(L.filter(u=>u.must&&!u.last).length)} حساب هنوز یک بار هم وارد نشده‌اند. اگر رمزشان را نداری، «رمز = ۱۲۳۴» را کنار هر نفر بزن یا «بازنشانی رمز همه به ۱۲۳۴». رمزی که موقع ساخت نشان داده شد دیگر قابل بازیابی نیست، چون فقط هشش ذخیره می‌شود.</div>`:""}
     <div class="note" style="margin-top:8px">ورود با رمز، دسترسی‌ها را در رابط کاربری محدود می‌کند و جلوی اشتباه را می‌گیرد؛
       اما داده روی همین دستگاه ذخیره می‌شود و رمزنگاری نشده است. مرز واقعی داده، سرویس همگام‌سازی است
       که به هر گوشی فقط داده‌ی مجاز خودش را می‌دهد.</div></div>
@@ -7432,6 +7433,7 @@ function vUsers(){
         <div class="row" style="gap:4px">
           <button class="ghost" data-um="edit" data-id="${u.id}">ویرایش</button>
           <button class="ghost" data-um="pw" data-id="${u.id}">رمز</button>
+          ${u.role==="admin"?"":`<button class="ghost" data-um="pin1234" data-id="${u.id}">رمز = ۱۲۳۴</button>`}
           <button class="ghost" data-um="${u.active===false?"on":"off"}" data-id="${u.id}">${u.active===false?"فعال":"غیرفعال"}</button>
           <button class="bad" data-um="rm" data-id="${u.id}">حذف</button></div></div>`; }).join("")}</div>`).join("")}
   <div class="card"><h3>تنظیمات ورود</h3>
@@ -7770,6 +7772,13 @@ document.addEventListener("click",async e=>{
     if(done.length){ await persist("users"); await uLog("edit",fa(done.length)+" نام کاربری خودکار"); render(); }
     alert((done.length?"نام کاربری این افراد عوض شد:\n• "+done.join("\n• "):"هیچ نام کاربری عوض نشد.")+
       (skip.length?"\n\nدست‌نخورده ماند:\n• "+skip.join("\n• "):"")); return; }
+  if(a==="pin1234"){ const u=uById(b.dataset.id); if(!u) return;
+    if(u.role==="admin") return alert("رمز ادمین از این راه عوض نمی‌شود.");
+    if(!can("set")) return;
+    if(!confirm("رمز «"+(u.name||u.user)+"» به ۱۲۳۴ برگردد؟")) return;
+    Object.assign(u,await pwMake(PIN_INIT),{kind:"pin",must:true});
+    await uPut(u); await uLog("pw",(u.name||u.user)+" ← ۱۲۳۴",u.id); render();
+    alert("رمز «"+(u.name||u.user)+"» شد ۱۲۳۴.\nنام کاربری‌اش: "+(u.user||"—")); return; }
   if(a==="pinreset"){
     /* رمز همه‌ی حساب‌های غیر ادمین به ۱۲۳۴ برمی‌گردد و پرچم «رمز موقت» می‌خورد،
        پس در اولین ورود صفحه‌ی تغییر رمز باز می‌شود. حساب ادمین دست نمی‌خورد. */
