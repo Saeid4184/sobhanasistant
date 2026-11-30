@@ -904,7 +904,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.0.56";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="1.0.57";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck"];
 const S={sheets:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -1722,7 +1722,7 @@ async function gpsGet(path,body){ const ctl=new AbortController(), tm=setTimeout
 async function gpsLoad(day,force,soft){ if(!gpsUrl()||gps.busy) return; const had=!!gps.st; if(!force&&gps.day===day&&Date.now()-gps.at<30000) return;
   gps.busy=true;
   try{ const [st,tr]=await Promise.all([gpsGet("/gps/state"),gpsGet("/gps/trips?from="+day+"&to="+day)]);
-    gps.st=st; gps.trips=tr.trips||[]; gps.open=tr.open||[]; gps.err=st.ok===false?(st.error||"پنل ردیاب پاسخ نمی‌دهد"):"";
+    gps.st=st; zonesAfterLoad(st); gps.trips=tr.trips||[]; gps.open=tr.open||[]; gps.err=st.ok===false?(st.error||"پنل ردیاب پاسخ نمی‌دهد"):"";
   }catch(e){ gps.err=e.message; }
   gps.busy=false; gps.day=day; gps.at=Date.now();
   if(tab==="fleet"){ if(soft&&had&&gps.st&&!gps.err&&document.getElementById("gmap")) gmapDraw(); else render(); } }   // تازه‌سازی خودکار فقط نقشه را عوض می‌کند تا فرم‌های باز بسته نشوند
@@ -1739,7 +1739,24 @@ const geoM=(a,b,c,d)=>{const t=Math.PI/180,x=(d-b)*t*Math.cos((a+c)*t/2),y=(c-a)
 /* سفرهای قبل از تعریف معدن اطلاعات محدوده ندارند؛ برای آن‌ها محل طولانی‌ترین توقف ملاک است */
 const gpsAtMine=g=>!!gZone(g,"mine")||(!!g.dest&&(gps.st.zones||[]).some(z=>z.kind==="mine"&&geoM(g.dest[0],g.dest[1],z.lat,z.lon)<=z.r*1.5));
 const gpsIsSvc=g=>{const m=gpsMach(g.code); return !(isHaul(m)&&hasMine())||gpsAtMine(g);};
-async function saveZones(list){ await gpsGet("/gps/zones",{zones:list}); await gpsLoad(fleetDay||todayISO(),true); }
+/* ---------- محدوده‌های نام‌دار (معدن، جایگاه سوخت، پروژه) ----------
+   سرور GPS نصب‌شده اگر قدیمی‌تر از مسیر /gps/zones باشد، به آن «نشانی پیدا نشد» می‌گوید
+   و فهرست zones را هم نمی‌فرستد. آن وقت محدوده‌ها روی همین گوشی نگه داشته می‌شوند و
+   «رسیدن به معدن» از محل طولانی‌ترین توقف هر سفر سنجیده می‌شود (gpsAtMine). وقتی سرور
+   به‌روز شود، همین فهرست یک بار خودکار به سرور منتقل می‌شود. */
+const zLocal=()=>LS.get("gpsZonesLocal",[])||[];
+function zonesAfterLoad(st){ if(!st) return;
+  gps.zLocal=!Array.isArray(st.zones);
+  if(gps.zLocal){ st.zones=zLocal(); return; }
+  if(!st.zones.length&&zLocal().length&&!gps.zMoving){ gps.zMoving=true;
+    gpsGet("/gps/zones",{zones:zLocal()}).then(r=>{ if(r&&Array.isArray(r.zones)){ LS.set("gpsZonesLocal",[]); if(gps.st) gps.st.zones=r.zones; if(tab==="fleet") render(); } })
+      .catch(()=>{}).then(()=>{ gps.zMoving=false; }); } }
+async function saveZones(list){
+  list=list.map((z,i)=>Object.assign({},z,{id:z.id||("z"+Date.now()+i)}));
+  if(!gps.zLocal){
+    try{ await gpsGet("/gps/zones",{zones:list}); await gpsLoad(fleetDay||todayISO(),true); return; }
+    catch(e){ if(!/پیدا نشد|404/.test(String(e.message))) throw e; } }   // فقط «مسیر وجود ندارد» به حالت محلی می‌رود؛ خطای شبکه همان خطا می‌ماند
+  LS.set("gpsZonesLocal",list); gps.zLocal=true; if(gps.st) gps.st.zones=list; render(); }
 /* ---------- نقشه‌ی زنده: کاشی‌های نقشه + نقطه‌ی هر دستگاه، بدون کتابخانه‌ی بیرونی ---------- */
 const gmap={z:0,la:0,lo:0,sel:""};
 const mercX=(lo,z)=>(lo+180)/360*256*Math.pow(2,z);
@@ -1832,6 +1849,7 @@ function gpsCard(day){ const t=todayISO(), url=gpsUrl(), cf=LS.get("gpsCfg",{})|
      <div><label>شعاع محدوده (متر)</label><input id="gplr" type="text" inputmode="numeric" value="${gps.st.plant.r}"></div><div style="align-self:end"><button class="ghost" id="savePlant" style="width:100%">ذخیره محدوده</button></div></div>
      <div class="note">خروج از این دایره و برگشت به آن یک سرویس حساب می‌شود.</div>
      <h3 style="margin-top:12px">معدن، جایگاه سوخت و پروژه‌ها</h3>
+     ${gps.zLocal?'<div class="note" style="color:var(--due)">سرور GPS نصب‌شده قدیمی است و محدوده‌ها را نمی‌شناسد، برای همین روی همین گوشی نگه داشته می‌شوند. «رسیدن به معدن» از محل طولانی‌ترین توقف هر سفر سنجیده می‌شود. بعد از به‌روزرسانی سرور، خودکار به آن منتقل می‌شوند.</div>':""}
      ${(gps.st.zones||[]).length?(gps.st.zones||[]).map(q=>`<div class="item"><div class="t">${esc(q.name)}<span class="tag">${ZKIND[q.kind]||q.kind}</span></div><div class="m" dir="ltr" style="text-align:right">${q.lat}, ${q.lon} • ${fa(q.r)} m</div>
        <div class="row" style="margin-top:6px"><button class="danger" data-zdel="${esc(q.id)}">حذف</button></div></div>`).join(""):'<div class="m">هنوز محدوده‌ای تعریف نشده. تا وقتی معدن تعریف نشود، هر خروج و برگشت کمپرسی یک سرویس حساب می‌شود.</div>'}
      <div class="grid2" style="margin-top:8px"><div><label>نام محدوده</label><input id="zn" placeholder="مثلاً معدن شماره ۱"></div><div><label>نوع</label><select id="zk"><option value="mine">معدن</option><option value="fuel">جایگاه سوخت</option><option value="site">پروژه</option></select></div>
