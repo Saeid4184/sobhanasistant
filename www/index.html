@@ -905,7 +905,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.0.58";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="1.0.59";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck"];
 const S={sheets:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -10459,7 +10459,7 @@ render(); load();
    و رانندگان، آمادگی ناوگان، تعمیرات، و فهرست ایرادهای کیفیت داده.
 
    شش ورودی (هر کدام اختیاری؛ گزارش با هر چه موجود باشد ساخته می‌شود):
-     ۱. گزارش نویان            — کارکرد میکسرها (سرویس، متراژ، کسری)
+     ۰. گزارش بچینگ            — تولید و توقف هر شیفت (یا از گزارش شیفت اوپراتورها در خود اپ)\n     ۱. گزارش نویان            — کارکرد میکسرها (سرویس، متراژ، کسری)
      ۲. اعلام خواب             — ماتریس وضعیت روزانه ماشین‌آلات
      ۳. حضور و غیبت رانندگان   — شیفت حضور، مرخصی، غیبت، گازوئیل
      ۴. اعزام به تعمیرگاه      — تاریخ، پلاک، شرح عیب
@@ -11011,6 +11011,39 @@ render(); load();
 
 
   /* ۷ — سوخت‌گیری دستگاه‌ها */
+  /* ۷ — گزارش بچینگ: تولید هر شیفت به تفکیک دستگاه و اوپراتور.
+     ستون‌ها با تطبیق نرم خوانده می‌شوند، چون سرسطر این برگه در کارخانه
+     یکدست نیست؛ هر سطری که نه متراژ دارد نه تناژ نه توقف، رد می‌شود. */
+  function pBatch(sheets) {
+    const out = [];
+    for (const sh of sheets) {
+      const h = header(sh.rows, ["تاریخ", "اوپراتور", "متراژ", "تناژ", "دستگاه", "عیار", "مشتری", "توقف"], 12);
+      if (!h) continue;
+      const M = h.map;
+      for (let i = h.i + 1; i < sh.rows.length; i++) {
+        const c = sh.rows[i].c;
+        const op = clean(c[M["اوپراتور"]] || "");
+        if (/^جمع|^مجموع|^کل\b/.test(op)) continue;
+        const m3 = num(c[M["متراژ"]] || ""), tn = num(c[M["تناژ"]] || ""), stop = num(c[M["توقف"]] || "");
+        if (!m3 && !tn && !stop && !op) continue;
+        out.push({
+          date: jdateIso(c[M["تاریخ"]] || ""),
+          op: op,
+          plant: clean(c[M["دستگاه"]] || "") || "نامشخص",
+          shift: clean(c[M["شیفت"]] || ""),
+          m3: m3, tons: tn,
+          grade: clean(c[M["عیار"]] || ""),
+          customer: clean(c[M["مشتری"]] || ""),
+          loads: num(c[M["بارگیری"]] || ""),
+          stopMin: stop,
+          cause: clean(c[M["علت"]] || ""),
+          repairs: clean(c[M["تعمیر"]] || "")
+        });
+      }
+    }
+    return out;
+  }
+
   function pFuel(sheets) {
     const out = [];
     for (const sh of sheets) {
@@ -11080,13 +11113,18 @@ render(); load();
       hint: "تاریخ، پلاک، لیتر و در صورت وجود کارکرد یا کیلومترشمار. اختیاری است؛ بدون آن هم گزارش کامل ساخته می‌شود، فقط بخش سوخت خالی می‌ماند. اگر وارد نشود و در خود اپ سوخت‌گیری ثبت شده باشد، از همان استفاده می‌شود.",
       ym: d => domMonth(d, x => x.date), count: d => d.length, unit: "سوخت‌گیری"
     },
+    batch: {
+      t: "گزارش بچینگ — تولید و توقف", p: pBatch,
+      hint: "تولید هر شیفت بچینگ: تاریخ، دستگاه، اوپراتور، متراژ، تناژ، عیار، مشتری، توقف و علت آن. اگر فایلی ندهی، همین اطلاعات از گزارش‌های شیفت اوپراتورها در خود اپ خوانده می‌شود.",
+      ym: d => domMonth(d, x => x.date), count: d => d.length, unit: "شیفت بچینگ"
+    },
     daily: {
       t: "گزارش روزانه ترانسپورت", p: pDaily,
       hint: "فایل‌های روزانه بتن‌ریزی را یکجا انتخاب کن (xls یا xlsx). ماه از تاریخ فایل‌ها خوانده می‌شود.",
       ym: d => domMonth(d, x => x.date), count: d => d.length, unit: "نوبت بتن‌ریزی"
     }
   };
-  const KIND_ORDER = ["daily", "nooyan", "avail", "att", "ws", "haul", "fuel"];
+  const KIND_ORDER = ["daily", "batch", "nooyan", "avail", "att", "ws", "haul", "fuel"];
 
   /* ====================== موتور تحلیل ====================== */
   /* همان روشی که در گزارش دستی استفاده شد: هر مؤلفه با نرمال‌سازی
@@ -11099,6 +11137,15 @@ render(); load();
   const W_MIX = { m3PerShift: 28, m3: 18, shortPct: 18, avail: 16, repairs: 8, fuel: 12 };
   const W_HAUL = { tonPerDay: 26, svcPerDay: 17, loadFactor: 17, absVar: 13, days: 13, fuel: 14 };
   const W_DRV = { shifts: 28, m3PerShift: 22, m3: 13, shortPct: 13, discipline: 14, fuel: 10 };
+  /* اوپراتور بچینگ با متراژ هر شیفت سنجیده می‌شود نه متراژ کل، چون تعداد
+     شیفت‌ها بین سه اوپراتور یکسان نیست. توقف بچینگ معکوس وزن می‌گیرد و
+     کار و تعمیری که خود اوپراتور انجام داده امتیاز مثبت است. */
+  const W_OP = { m3PerShift: 34, m3: 20, shifts: 14, stopPerShift: 20, repairs: 12 };
+  /* توقفی که از دست اوپراتور خارج است در نمره‌اش اثر داده نمی‌شود: قطع
+     برق، نبود مصالح یا آب، نبود سفارش و هوا کار او نیست. این‌ها در جمع
+     توقف ماه و در پارتوی علت‌ها می‌آیند، ولی پای کسی نوشته نمی‌شوند. */
+  const EXT_STOP = /برق|آب\b|گاز|سفارش|مأموریت|ماموریت|مصالح|سیمان|هوا|باران|برف|سرما|تعطیل|جاده|ترافیک|کرونا|قطعی/;
+  const ownStop = c => { const t = clean(c); return !!t && !EXT_STOP.test(t); };
 
   function band(vals) {
     const v = vals.filter(x => x != null && isFinite(x));
@@ -11663,6 +11710,157 @@ render(); load();
       }
     }
 
+    /* ---------- بچینگ: تولید، توقف و عملکرد اوپراتورها ---------- */
+    /* داده یا از فایل ماهانه‌ی بچینگ می‌آید یا، اگر فایلی نبود، از همان
+       گزارش‌های شیفتی که اوپراتورها هر روز در اپ ثبت می‌کنند. هر دو شکل
+       به یک ساختار می‌رسند تا بقیه‌ی گزارش فرقی نبیند. */
+    let bt = src.batch ? src.batch.data.slice() : null;
+    if (!bt && typeof S !== "undefined" && S.opprod) {
+      const nameOf = id => { const c = (S.contacts || []).find(x => x.id === id); return c ? c.name : ""; };
+      const f = S.opprod.filter(x => ymOfIso(x.date) === ym).map(x => ({
+        date: x.date, op: nameOf(x.contactId) || clean(x.op) || "نامشخص",
+        plant: x.machineId ? mName(x.machineId) : "نامشخص",
+        shift: x.shift || "", m3: +x.volume || 0, tons: +x.tons || 0,
+        grade: clean(x.grade), customer: (x.custs || []).join("، "),
+        loads: +x.loads || 0, stopMin: 0, cause: "", repairs: clean(x.repText)
+      }));
+      /* توقف‌های بچینگ از رکورد توقف تولید خوانده می‌شود، نه از گزارش شیفت،
+         چون توقف همان‌جا با علتش ثبت شده است. */
+      const st = (S.stops || []).filter(x => ymOfIso(x.date) === ym && ((x.sec || "") === "batch" || /بچینگ/.test(x.cat || "")));
+      /* دقیقه‌های توقف بین شیفت‌های همان روز پخش می‌شود و اگر دستگاه
+         توقف معلوم باشد فقط بین شیفت‌های همان دستگاه؛ وگرنه کل توقف روز
+         روی اولین اوپراتور می‌افتاد و او بی‌دلیل نمره می‌باخت. */
+      for (const z of st) {
+        const min = +z.min || 0, cz = clean(z.cause || z.cat);
+        let tgt = f.filter(y => y.date === z.date && (!z.machineId || y.plant === mName(z.machineId)));
+        if (!tgt.length) tgt = f.filter(y => y.date === z.date);
+        if (tgt.length) { const per = min / tgt.length;
+          for (const y of tgt) { y.stopMin += per; if (!y.cause) y.cause = cz; } }
+        else f.push({ date: z.date, op: "نامشخص", plant: z.machineId ? mName(z.machineId) : "نامشخص", shift: "", m3: 0, tons: 0, grade: "", customer: "", loads: 0, stopMin: min, cause: cz, repairs: "" });
+      }
+      if (f.length) { bt = f; R.have.batch = "app"; }
+    }
+    if (bt && bt.length) {
+      const B = bt.filter(x => x.m3 || x.tons || x.stopMin || x.repairs);
+      const days = new Set(B.map(x => x.date).filter(Boolean));
+      R.batchTotals = {
+        m3: r1(sum(B, x => x.m3)), tons: r1(sum(B, x => x.tons)),
+        shifts: B.filter(x => x.m3 > 0).length, days: days.size,
+        loads: Math.round(sum(B, x => x.loads)),
+        stopMin: Math.round(sum(B, x => x.stopMin)),
+        stopH: r1(sum(B, x => x.stopMin) / 60),
+        plants: new Set(B.map(x => x.plant).filter(x => x && x !== "نامشخص")).size,
+        ops: new Set(B.map(x => x.op).filter(x => x && x !== "نامشخص")).size
+      };
+      R.batchTotals.m3PerDay = days.size ? r1(R.batchTotals.m3 / days.size) : null;
+
+      /* روند روزانه */
+      const dd = {};
+      for (const x of B) if (x.date) { const d = isoToJ(x.date).jd; dd[d] = (dd[d] || 0) + x.m3; }
+      R.batchDaily = []; for (let i = 1; i <= R.days; i++) R.batchDaily.push({ day: i, m3: r1(dd[i] || 0) });
+
+      /* به تفکیک دستگاه بچینگ */
+      const pm = {};
+      for (const x of B) {
+        const k = x.plant || "نامشخص";
+        const g = (pm[k] = pm[k] || { plant: k, m3: 0, tons: 0, shifts: 0, stopMin: 0, loads: 0 });
+        g.m3 += x.m3; g.tons += x.tons; g.loads += x.loads; g.stopMin += x.stopMin; if (x.m3 > 0) g.shifts++;
+      }
+      R.batchPlants = Object.values(pm).map(g => ({
+        plant: g.plant, m3: r1(g.m3), tons: r1(g.tons), shifts: g.shifts, loads: Math.round(g.loads),
+        stopH: r1(g.stopMin / 60), m3PerShift: g.shifts ? r2(g.m3 / g.shifts) : null,
+        share: R.batchTotals.m3 ? r1(g.m3 / R.batchTotals.m3 * 100) : null
+      })).sort((a, b2) => b2.m3 - a.m3);
+
+      /* عملکرد اوپراتورها، با همان روش نرمال‌سازی گروهی بقیه‌ی بخش‌ها */
+      const om = {};
+      for (const x of B) {
+        if (!x.op || x.op === "نامشخص") continue;
+        const g = (om[x.op] = om[x.op] || { op: x.op, m3: 0, tons: 0, shifts: 0, stopMin: 0, ownStop: 0, repairs: 0, plants: new Set(), dates: new Set() });
+        g.m3 += x.m3; g.tons += x.tons; g.stopMin += x.stopMin;
+        if (ownStop(x.cause)) g.ownStop += x.stopMin;
+        if (x.m3 > 0) g.shifts++;
+        if (x.repairs) g.repairs += String(x.repairs).split(/\n|،|؛/).filter(z => z.trim()).length;
+        if (x.plant) g.plants.add(x.plant);
+        if (x.date) g.dates.add(x.date);
+      }
+      let OP = Object.values(om).map(g => ({
+        op: g.op, shifts: g.shifts, days: g.dates.size, m3: r1(g.m3), tons: r1(g.tons),
+        m3PerShift: g.shifts ? r2(g.m3 / g.shifts) : null,
+        stopH: r1(g.stopMin / 60),
+        ownStopH: r1(g.ownStop / 60),
+        stopPerShift: g.shifts ? r2(g.ownStop / g.shifts) : null,
+        repairs: g.repairs, plants: [...g.plants].join("، ")
+      }));
+      if (OP.length) {
+        /* نمره‌ها نسبی‌اند، ولی وقتی فاصله‌ی بهترین و بدترین ناچیز است
+           نرمال‌سازی کمینه-بیشینه همان تفاوت بی‌معنی را به صفر و صد باز
+           می‌کند و کسی که یک درصد کمتر کار کرده «ضعیف» درمی‌آید. پس اگر
+           دامنه‌ی یک مؤلفه کمتر از ده درصدِ میانگینش باشد، آن مؤلفه برای
+           همه برابر گرفته می‌شود. اوپراتورها هم سه نفرند و هر سه با هر سه
+           دستگاه کار می‌کنند، پس تفاوت کوچک معمولاً تفاوت شیفت است نه کار. */
+        const flat = (lo, hi) => { const m = (lo + hi) / 2; return !(m > 0) || (hi - lo) / m < 0.1; };
+        const scr = (v, bd, inv) => v == null ? null : flat(bd[0], bd[1]) ? 50 : sc(v, bd[0], bd[1], inv);
+        const bM = band(OP.map(x => x.m3PerShift)), bT = band(OP.map(x => x.m3)),
+              bS = band(OP.map(x => x.shifts)), bP = band(OP.map(x => x.stopPerShift)), bR = band(OP.map(x => x.repairs));
+        R.batchFlat = { m3PerShift: flat(bM[0], bM[1]), m3: flat(bT[0], bT[1]), shifts: flat(bS[0], bS[1]) };
+        for (const o of OP) {
+          const parts = {
+            m3PerShift: scr(o.m3PerShift, bM),
+            m3: scr(o.m3, bT),
+            shifts: scr(o.shifts, bS),
+            stopPerShift: scr(o.stopPerShift, bP, true),
+            repairs: bR[1] ? scr(o.repairs, bR) : null
+          };
+          o.score = weighted(parts, W_OP); o.grade = gradeOf(o.score); o.parts = parts;
+        }
+        OP.sort((a, b2) => b2.score - a.score);
+        OP.forEach((o, i) => o.rank = i + 1);
+      }
+      R.batchOps = OP;
+
+      /* علت توقف‌ها */
+      const cz = {};
+      for (const x of B) if (x.stopMin > 0) { const k = x.cause || "نامشخص"; const g = (cz[k] = cz[k] || { cause: k, min: 0, n: 0 }); g.min += x.stopMin; g.n++; }
+      R.batchCauses = Object.values(cz).map(g => ({ cause: g.cause, min: Math.round(g.min), h: r1(g.min / 60), n: g.n,
+        share: R.batchTotals.stopMin ? r1(g.min / R.batchTotals.stopMin * 100) : null })).sort((a, b2) => b2.min - a.min);
+
+      /* عیار و مشتری */
+      const gz = {}, cs = {};
+      for (const x of B) {
+        if (x.grade && x.m3) gz[x.grade] = (gz[x.grade] || 0) + x.m3;
+        if (x.customer) for (const nm of String(x.customer).split(/،|؛|,/).map(z => z.trim()).filter(Boolean))
+          cs[nm] = (cs[nm] || 0) + (x.m3 / Math.max(1, String(x.customer).split(/،|؛|,/).filter(z => z.trim()).length));
+      }
+      R.batchGrades = Object.keys(gz).map(k => ({ grade: k, m3: r1(gz[k]) })).sort((a, b2) => b2.m3 - a.m3);
+      R.batchCustomers = Object.keys(cs).map(k => ({ customer: k, m3: r1(cs[k]) })).sort((a, b2) => b2.m3 - a.m3).slice(0, 20);
+
+      /* خرابی‌های خود بچینگ، جدا از ناوگان */
+      if (typeof S !== "undefined" && S.faults) {
+        const bf = S.faults.filter(x => ymOfIso(x.date) === ym && ((x.sec || "") === "batch" || /بچینگ/.test(mName(x.machineId) || "")));
+        R.batchFaults = { n: bf.length, open: bf.filter(x => x.status !== "fixed").length, downH: r1(sum(bf, x => +x.downH || 0)) };
+      }
+
+      /* تطبیق تولید با تحویل: مهم‌ترین عددی که بچینگ به بقیه‌ی گزارش اضافه
+         می‌کند. اختلاف بزرگ یعنی یا تولید ثبت‌نشده مانده یا بار تحویل‌نشده. */
+      const deliv = R.deliveryTotals ? R.deliveryTotals.m3 : (R.mixerTotals ? R.mixerTotals.m3 : null);
+      if (deliv != null && R.batchTotals.m3) {
+        const diff = r1(R.batchTotals.m3 - deliv);
+        R.batchVsDelivery = { produced: R.batchTotals.m3, delivered: r1(deliv), diff: diff,
+          pct: deliv ? r1(Math.abs(diff) / deliv * 100) : null,
+          src: R.deliveryTotals ? "گزارش روزانه ترانسپورت" : "گزارش نویان" };
+      }
+
+      /* کیفیت داده */
+      const noDate = B.filter(x => !x.date).length;
+      if (noDate) R.dq.push({ p: "متوسط", t: "شیفت بچینگ بدون تاریخ", f: fa(noDate) + " سطر تاریخ خوانا ندارد", e: "این سطرها در روند روزانه و در تطبیق با تحویل نمی‌آیند." });
+      const noOp = B.filter(x => (!x.op || x.op === "نامشخص") && x.m3 > 0).length;
+      if (noOp) R.dq.push({ p: "متوسط", t: "تولید بدون نام اوپراتور", f: fa(noOp) + " شیفت با تولید ثبت‌شده ولی بدون اوپراتور", e: "متراژ این شیفت‌ها در جمع ماه هست ولی در نمره‌ی هیچ اوپراتوری شمرده نمی‌شود." });
+      if (days.size && days.size < R.days - 2) R.dq.push({ p: "بالا", t: "روزهای بدون گزارش بچینگ", f: fa(R.days - days.size) + " روز از " + fa(R.days) + " روز ماه گزارش بچینگ ندارد", e: "متراژ ماه کمتر از واقعیت درمی‌آید و مقایسه با تحویل بی‌معنی می‌شود." });
+      if (R.batchVsDelivery && R.batchVsDelivery.pct != null && R.batchVsDelivery.pct > 10)
+        R.dq.push({ p: "بالا", t: "اختلاف تولید و تحویل", f: "تولید بچینگ " + fa(R.batchVsDelivery.produced) + " و تحویل " + fa(R.batchVsDelivery.delivered) + " مترمکعب (" + fa(R.batchVsDelivery.pct) + "٪ اختلاف)", e: "یا شیفتی ثبت نشده یا بار تحویل‌نشده مانده؛ تا روشن نشود، متراژ ماه قطعی نیست." });
+    }
+
     /* ---------- شاخص‌های کلیدی ---------- */
     const K = [];
     const push = (t, v, u) => { if (v != null && isFinite(v)) K.push({ t: t, v: v, u: u }); };
@@ -11672,6 +11870,13 @@ render(); load();
       push("مشتری فعال", R.deliveryTotals.customers, "مشتری");
       if (R.deliveryTotals.cancelled) push("سفارش کنسل‌شده", R.deliveryTotals.cancelled, "نوبت پس از اعزام پمپ");
       if (R.deliveryTotals.returned) push("بار برگشتی", R.deliveryTotals.returned, "مورد");
+    }
+    if (R.batchTotals) {
+      push("تولید بچینگ", R.batchTotals.m3, "مترمکعب در " + fa(R.batchTotals.days) + " روز");
+      if (R.batchTotals.tons) push("تناژ بچینگ", R.batchTotals.tons, "تن");
+      if (R.batchTotals.m3PerDay) push("تولید روزانه بچینگ", R.batchTotals.m3PerDay, "مترمکعب در روز");
+      if (R.batchTotals.stopH) push("توقف بچینگ", R.batchTotals.stopH, "ساعت در " + fa(R.batchTotals.days) + " روز");
+      if (R.batchVsDelivery) push("اختلاف تولید و تحویل", R.batchVsDelivery.diff, "مترمکعب (" + fa(R.batchVsDelivery.pct) + "٪)");
     }
     if (R.mixerTotals) {
       push("سرویس میکسر", R.mixerTotals.services, "نوبت");
@@ -11726,6 +11931,25 @@ render(); load();
       const t = R.repairByPlate[0];
       F.push(["پرتکرارترین پلاک در تعمیرگاه", "پلاک " + t.plate + " با " + fa(t.n) + " بار اعزام" + (R.repeatFaults && R.repeatFaults.length ? "؛ " + fa(R.repeatFaults.length) + " عیب تکرارشده در ناوگان ثبت شده که نشانه‌ی رفع‌نشدن کامل است." : ".")]);
     }
+    if (R.batchOps && R.batchOps.length > 1) {
+      const b = R.batchOps[0], w = R.batchOps[R.batchOps.length - 1];
+      F.push(["صدر اوپراتورهای بچینگ", b.op + " با نمره " + fa(b.score) + "؛ " + fa(b.m3) + " مترمکعب در " + fa(b.shifts) + " شیفت" + (b.m3PerShift ? " و " + fa(b.m3PerShift) + " مترمکعب در هر شیفت" : "") + (b.repairs ? " و " + fa(b.repairs) + " مورد کار و تعمیر بچینگ" : "") + "."]);
+      if (w.op !== b.op) F.push(["پایین جدول اوپراتورها", w.op + " با نمره " + fa(w.score) + " و " + fa(w.m3PerShift == null ? 0 : w.m3PerShift) + " مترمکعب در هر شیفت؛ چون شیفت‌ها یکسان نیست، پیش از داوری باید دید بار همان شیفت‌ها چقدر بوده."]);
+    }
+    if (R.batchCauses && R.batchCauses.length && R.batchTotals.stopH) {
+      const c0 = R.batchCauses[0];
+      F.push(["بیشترین علت توقف بچینگ", c0.cause + " با " + fa(c0.h) + " ساعت" + (c0.share ? " معادل " + fa(c0.share) + " درصد کل توقف بچینگ" : "") + " در " + fa(c0.n) + " نوبت."]);
+    }
+    if (R.batchPlants && R.batchPlants.length > 1) {
+      const p0 = R.batchPlants[0];
+      F.push(["بار دستگاه‌های بچینگ", p0.plant + " با " + fa(p0.share) + " درصد متراژ ماه بیشترین بار را برده؛ توزیع نابرابر بار بین A و B و C هم در فرسودگی اثر دارد هم در برنامه‌ی سرویس."]);
+    }
+    if (R.batchVsDelivery) {
+      const v = R.batchVsDelivery;
+      F.push(["تطبیق تولید با تحویل", "بچینگ " + fa(v.produced) + " و " + v.src + " " + fa(v.delivered) + " مترمکعب نشان می‌دهد" + (Math.abs(v.diff) < 1 ? "؛ دو عدد می‌خوانند." : "؛ " + fa(Math.abs(v.diff)) + " مترمکعب (" + fa(v.pct) + "٪) " + (v.diff > 0 ? "بیشتر تولید شده تا تحویل" : "بیشتر تحویل شده تا تولید ثبت‌شده") + " و علتش باید روشن شود.")]);
+    }
+    if (R.batchFaults && R.batchFaults.n)
+      F.push(["خرابی بچینگ", fa(R.batchFaults.n) + " خرابی روی خود بچینگ ثبت شده" + (R.batchFaults.downH ? " با " + fa(R.batchFaults.downH) + " ساعت توقف" : "") + (R.batchFaults.open ? " که " + fa(R.batchFaults.open) + " مورد هنوز باز است" : "") + "؛ این‌ها جدا از خرابی کمپرسی و میکسر و پمپ شمرده می‌شوند."]);
     R.findings = F;
     for (const k of KIND_ORDER) if (!R.have[k]) R.dq.push({ p: k === "daily" || k === "nooyan" ? "بالا" : "متوسط", t: "نبود فایل: " + KIND[k].t, f: "این ورودی برای ماه " + ymLabel(ym) + " وارد نشده", e: "بخش‌های وابسته به آن در گزارش خالی است" });
     return R;
@@ -11835,7 +12059,7 @@ render(); load();
 
   /* ====================== نماها ====================== */
 
-  const SUBS = [["sum", "خلاصه"], ["concrete", "بتن‌ریزی"], ["mix", "میکسرها"], ["haul", "حمل مصالح"], ["fuel", "سوخت"], ["fleet", "آمادگی"], ["rep", "تعمیرات"], ["drv", "رانندگان"], ["dq", "کیفیت داده"], ["src", "ورود فایل"]];
+  const SUBS = [["sum", "خلاصه"], ["concrete", "بتن‌ریزی"], ["batch", "بچینگ"], ["mix", "میکسرها"], ["haul", "حمل مصالح"], ["fuel", "سوخت"], ["fleet", "آمادگی"], ["rep", "تعمیرات"], ["drv", "رانندگان"], ["dq", "کیفیت داده"], ["src", "ورود فایل"]];
   let ym = "", sub = "sum", R = null, msg = "", busy = false, pend = null;
 
   function vSum() {
@@ -11900,6 +12124,72 @@ render(); load();
     out += `<div class="card"><h3>جدول کامل میکسرها</h3>
       ${table(["رتبه", "پلاک", "راننده", "نمره", "ارزیابی", "سرویس", "متراژ", "متراژ/شیفت", "متراژ/سرویس", "کسری٪", "کسری م۳", "آمادگی٪", "تعمیرگاه", "شیفت", "سوخت (لیتر)", "لیتر/م۳"],
       M.map(m => [n1(m.rank), m.label, m.driver || "—", n1(m.score), gcell(m.grade), n1(m.services), n1(m.m3), n1(m.m3PerShift), n1(m.m3PerSvc), n1(m.shortPct), n1(m.shortM3), n1(m.availability), n1(m.repairs), n1(m.shifts), n1(m.fuelLiters), n1(m.fuelPerM3)]))}</div>`;
+    return out;
+  }
+
+  /* نمای بچینگ: تولید، بار دستگاه‌ها، عملکرد اوپراتورها، توقف‌ها و
+     تطبیق تولید با تحویل. اگر فایل بچینگ داده نشده باشد، همین‌ها از
+     گزارش‌های شیفت خودِ اوپراتورها در اپ خوانده شده است. */
+  function vBatchR() {
+    if (!R || !R.batchTotals) return `<div class="card"><h3>بچینگ</h3><div class="note">
+      برای این ماه نه فایل بچینگ وارد شده و نه در خود اپ گزارش شیفتی از اوپراتورها ثبت است.
+      یا فایل «گزارش بچینگ — تولید و توقف» را از زیربخش «ورود فایل» بده، یا اوپراتورها
+      گزارش شیفتشان را در نسخه‌ی خودشان ثبت کنند تا این بخش خودکار پر شود.</div></div>`;
+    const T = R.batchTotals;
+    let out = `<div class="card"><h3>بچینگ ${esc(R.ymLabel)}</h3><div class="note">
+      ${fa(T.m3)} مترمکعب${T.tons ? " و " + fa(T.tons) + " تن" : ""} در ${fa(T.shifts)} شیفت ثبت‌شده و ${fa(T.days)} روز
+      ${T.plants ? "، روی " + fa(T.plants) + " دستگاه بچینگ" : ""}${T.ops ? " با " + fa(T.ops) + " اوپراتور" : ""}.
+      ${T.stopH ? "توقف ثبت‌شده‌ی بچینگ در این ماه " + fa(T.stopH) + " ساعت است." : "توقفی برای بچینگ ثبت نشده."}
+      ${R.have.batch === "app" ? "<br>منبع این بخش گزارش‌های شیفت اوپراتورها در خود اپ است، نه فایل جداگانه." : ""}</div></div>`;
+
+    if (R.batchVsDelivery) {
+      const v = R.batchVsDelivery, ok = v.pct != null && v.pct <= 3;
+      out += `<div class="card"><h3>تطبیق تولید بچینگ با بتن تحویلی</h3>
+        ${table(["منبع", "متراژ (م³)"], [["تولید بچینگ", n1(v.produced)], [v.src, n1(v.delivered)],
+          [["اختلاف", ok ? "mrg-1" : Math.abs(v.pct) > 10 ? "mrg-5" : "mrg-3"], n1(v.diff) + (v.pct != null ? " (" + fa(v.pct) + "٪)" : "")]])}
+        <div class="note">${ok ? "دو عدد با هم می‌خوانند؛ یعنی هم ثبت تولید کامل بوده هم ثبت تحویل."
+          : "اختلاف یعنی یکی از دو طرف ناقص ثبت شده: یا شیفتی از بچینگ ثبت نشده، یا باری تحویل شده که در تولید نیامده (یا برعکس). تا روشن نشدنش، متراژ ماه قطعی نیست."}</div></div>`;
+    }
+
+    if (R.batchDaily && R.batchDaily.some(d => d.m3)) out += `<div class="card"><h3>تولید روزانه بچینگ</h3>
+      ${chart("bar", R.batchDaily.map(d => fa(d.day)), R.batchDaily.map(d => Math.round(d.m3)), "#0f766e")}
+      <div class="note">میانگین روزانه ${fa(T.m3PerDay)} مترمکعب در روزهایی که گزارش دارند.</div></div>`;
+
+    if (R.batchPlants && R.batchPlants.length) out += `<div class="card"><h3>بار دستگاه‌های بچینگ</h3>
+      ${hbar(R.batchPlants.map(p => ({ k: p.plant, v: p.share || 0, lab: fa(p.m3) + " م³", c: "#0f766e" })))}
+      ${table(["دستگاه", "متراژ", "تناژ", "شیفت", "متراژ/شیفت", "بارگیری", "توقف (ساعت)", "سهم٪"],
+        R.batchPlants.map(p => [p.plant, n1(p.m3), n1(p.tons), n1(p.shifts), n1(p.m3PerShift), n1(p.loads), n1(p.stopH), n1(p.share)]))}
+      <div class="note">توزیع نابرابر بار بین دستگاه‌ها هم در فرسودگی اثر دارد هم در برنامه‌ی سرویس دوره‌ای.</div></div>`;
+
+    if (R.batchOps && R.batchOps.length) {
+      out += `<div class="card"><h3>نمره اوپراتورهای بچینگ</h3>
+        ${hbar(R.batchOps.map(o => ({ k: o.op, v: o.score, lab: fa(o.score), c: gradeColor(o.grade) })))}
+        <div class="note">وزن‌ها: متراژ هر شیفت ۳۴ • متراژ کل ۲۰ • توقف هر شیفت ۲۰ (معکوس) • تعداد شیفت ۱۴ • کار و تعمیرات بچینگ ۱۲.
+        نمره‌ها نسبی‌اند و میان خود این اوپراتورها سنجیده می‌شوند، نه با یک استاندارد بیرونی؛ هر مؤلفه که داده نداشته باشد از وزن‌دهی کنار می‌رود.
+        ${R.batchFlat && (R.batchFlat.m3PerShift || R.batchFlat.m3) ? "<br><b>توجه:</b> فاصله‌ی اوپراتورها در " + [R.batchFlat.m3PerShift ? "متراژ هر شیفت" : "", R.batchFlat.m3 ? "متراژ کل" : "", R.batchFlat.shifts ? "تعداد شیفت" : ""].filter(Boolean).join(" و ") + " ناچیز است، پس در آن مؤلفه همه برابر گرفته شده‌اند و اختلاف نمره‌ها از بقیه‌ی مؤلفه‌ها می‌آید." : ""}</div></div>`;
+      out += `<div class="card"><h3>جدول اوپراتورها</h3>
+        ${table(["رتبه", "اوپراتور", "نمره", "ارزیابی", "شیفت", "روز", "متراژ", "تناژ", "متراژ/شیفت", "توقف کل (ساعت)", "توقف مؤثر در نمره", "کار و تعمیر", "دستگاه‌ها"],
+          R.batchOps.map(o => [n1(o.rank), o.op, n1(o.score), gcell(o.grade), n1(o.shifts), n1(o.days), n1(o.m3), n1(o.tons), n1(o.m3PerShift), n1(o.stopH), n1(o.ownStopH), n1(o.repairs), o.plants || "—"]))}
+        <div class="note">«کار و تعمیر» همان مواردی است که خود اوپراتور در گزارش شیفتش نوشته و امتیاز مثبت می‌گیرد، چون کارِ انجام‌شده روی دستگاه است نه توقف.
+        از «توقف کل» فقط آن بخشی در نمره اثر دارد که در اختیار اوپراتور بوده؛ قطع برق، نبود مصالح یا سیمان، نبود سفارش و هوا در جمع ماه می‌آید ولی پای کسی نوشته نمی‌شود.</div></div>`;
+    }
+
+    if (R.batchCauses && R.batchCauses.length) out += `<div class="card"><h3>علت توقف‌های بچینگ</h3>
+      ${hbar(R.batchCauses.map(c => ({ k: c.cause, v: c.share || 0, lab: fa(c.h) + " ساعت", c: "#dc2626" })))}
+      ${table(["علت", "ساعت", "نوبت", "سهم٪"], R.batchCauses.map(c => [c.cause, n1(c.h), n1(c.n), n1(c.share)]))}
+      <div class="note">این توقف‌ها فقط خط تولید بچینگ است و با توقف کمپرسی و میکسر و پمپ یک‌جا شمرده نمی‌شود.
+      علت‌هایی که بیرون از دست اوپراتور است (برق، مصالح، سفارش، هوا) در همین جمع می‌آیند ولی در نمره‌ی اوپراتورها اثر داده نمی‌شوند.</div></div>`;
+
+    if (R.batchFaults && R.batchFaults.n) out += `<div class="card"><h3>خرابی‌های بچینگ</h3>
+      ${table(["خرابی ثبت‌شده", "هنوز باز", "ساعت توقف"], [[n1(R.batchFaults.n), n1(R.batchFaults.open), n1(R.batchFaults.downH)]])}</div>`;
+
+    if (R.batchGrades && R.batchGrades.length) out += `<div class="card"><h3>متراژ به تفکیک عیار</h3>
+      ${chart("bar", R.batchGrades.slice(0, 12).map(g => esc(g.grade)), R.batchGrades.slice(0, 12).map(g => Math.round(g.m3)), "#7c3aed")}</div>`;
+
+    if (R.batchCustomers && R.batchCustomers.length) out += `<div class="card"><h3>مشتری‌های بچینگ</h3>
+      ${table(["مشتری", "متراژ (م³)"], R.batchCustomers.map(c => [c.customer, n1(c.m3)]))}
+      <div class="note">وقتی یک بار بین چند مشتری تقسیم شده، متراژ هم به همان نسبت بین آن‌ها تقسیم شده است.</div></div>`;
+
     return out;
   }
 
@@ -12125,7 +12415,7 @@ render(); load();
         <button class="ghost" id="mrPdf">خروجی PDF</button>
       </div>
       <div class="row" style="margin-top:8px;flex-wrap:wrap">${nav}</div></div>`;
-    const V = { sum: vSum, concrete: vConcrete, mix: vMix, haul: vHaul, fuel: vFuel, fleet: vFleet, rep: vRep, drv: vDrv, dq: vDq, src: vSrc };
+    const V = { sum: vSum, concrete: vConcrete, batch: vBatchR, mix: vMix, haul: vHaul, fuel: vFuel, fleet: vFleet, rep: vRep, drv: vDrv, dq: vDq, src: vSrc };
     return head + (V[sub] || vSum)();
   }
 
@@ -12139,6 +12429,18 @@ render(); load();
     if (R.kpi.length) B.push(`<div><h2>شاخص‌های کلیدی</h2><table><tr><th>شاخص</th><th>مقدار</th><th>واحد</th></tr>
       ${R.kpi.map(k => `<tr><td>${esc(k.t)}</td><td>${fa(k.v)}</td><td>${esc(k.u)}</td></tr>`).join("")}</table></div>`);
     if (R.findings && R.findings.length) B.push(`<div><h2>یافته‌های اصلی</h2>${R.findings.map(f => `<p><b>${esc(f[0])}:</b> ${esc(f[1])}</p>`).join("")}</div>`);
+    if (R.batchTotals) {
+      B.push(`<div><h2>بچینگ ${esc(R.ymLabel)}</h2><p>${fa(R.batchTotals.m3)} مترمکعب${R.batchTotals.tons ? " و " + fa(R.batchTotals.tons) + " تن" : ""} در ${fa(R.batchTotals.shifts)} شیفت و ${fa(R.batchTotals.days)} روز${R.batchTotals.stopH ? " • توقف ثبت‌شده " + fa(R.batchTotals.stopH) + " ساعت" : ""}.</p></div>`);
+      if (R.batchVsDelivery) B.push(t("تطبیق تولید بچینگ با بتن تحویلی", ["منبع", "متراژ (م³)"],
+        [["تولید بچینگ", R.batchVsDelivery.produced], [R.batchVsDelivery.src, R.batchVsDelivery.delivered],
+         ["اختلاف", R.batchVsDelivery.diff + (R.batchVsDelivery.pct != null ? " (" + R.batchVsDelivery.pct + "٪)" : "")]]));
+      if (R.batchPlants) B.push(t("بار دستگاه‌های بچینگ", ["دستگاه", "متراژ", "تناژ", "شیفت", "متراژ/شیفت", "توقف (ساعت)", "سهم٪"],
+        R.batchPlants.map(p => [p.plant, p.m3, p.tons, p.shifts, p.m3PerShift, p.stopH, p.share])));
+      if (R.batchOps) B.push(t("رتبه‌بندی اوپراتورهای بچینگ", ["رتبه", "اوپراتور", "نمره", "ارزیابی", "شیفت", "متراژ", "تناژ", "متراژ/شیفت", "توقف کل", "توقف مؤثر", "کار و تعمیر"],
+        R.batchOps.map(o => [o.rank, o.op, o.score, o.grade, o.shifts, o.m3, o.tons, o.m3PerShift, o.stopH, o.ownStopH, o.repairs])));
+      if (R.batchCauses) B.push(t("علت توقف‌های بچینگ", ["علت", "ساعت", "نوبت", "سهم٪"], R.batchCauses.map(c => [c.cause, c.h, c.n, c.share])));
+      if (R.batchCustomers) B.push(t("مشتری‌های بچینگ", ["مشتری", "متراژ"], R.batchCustomers.slice(0, 15).map(c => [c.customer, c.m3])));
+    }
     if (R.mixers) B.push(t("رتبه‌بندی میکسرها", ["رتبه", "پلاک", "راننده", "نمره", "ارزیابی", "سرویس", "متراژ", "متراژ/شیفت", "کسری٪", "آمادگی٪"],
       R.mixers.map(m => [m.rank, m.label, m.driver || "—", m.score, m.grade, m.services, m.m3, m.m3PerShift, m.shortPct, m.availability])));
     if (R.haulage) B.push(t("رتبه‌بندی حمل مصالح", ["رتبه", "پلاک", "راننده", "برند", "نمره", "ارزیابی", "تناژ", "سرویس", "تناژ/روز", "ضریب٪"],
