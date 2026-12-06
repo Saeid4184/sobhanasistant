@@ -905,7 +905,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.0.61";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="1.0.62";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck"];
 const S={sheets:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -4706,7 +4706,7 @@ function vRepSum(){
 
 /* ---------- فاز ۴: تحلیل و گزارش ---------- */
 let rsub="sum", relDays=90, cmpSame=true;
-const RSUBS=[["mgmt","گزارش کلی مدیریت"],["viz","نمودارها و آمار"],["exc","استثنا و جاافتادگی"],["edit","اصلاح رویدادها"],["sum","خلاصه و نمودار"],["dump","کمپرسی و تریلی"],["month","ماه دستی"],["recon","تطبیق حمل و مصالح"],["ops","اوپراتور و سیلو"],["pump","پمپ"],["parts","درخواست کالا و خرید"],["ret","بتن برگشتی"],["cmp","مقایسه ماهانه"],["tire","وضعیت لاستیک"],["kpi","شاخص‌ها"],["rel","قابلیت اطمینان"],["exp","خروجی PDF و اکسل"],["out","خروجی تفکیک‌شده"]];
+const RSUBS=[["mgmt","گزارش کلی مدیریت"],["bfull","گزارش جامع بچینگ"],["viz","نمودارها و آمار"],["exc","استثنا و جاافتادگی"],["edit","اصلاح رویدادها"],["sum","خلاصه و نمودار"],["dump","کمپرسی و تریلی"],["month","ماه دستی"],["recon","تطبیق حمل و مصالح"],["ops","اوپراتور و سیلو"],["pump","پمپ"],["parts","درخواست کالا و خرید"],["ret","بتن برگشتی"],["cmp","مقایسه ماهانه"],["tire","وضعیت لاستیک"],["kpi","شاخص‌ها"],["rel","قابلیت اطمینان"],["exp","خروجی PDF و اکسل"],["out","خروجی تفکیک‌شده"]];
 const cleanMd=t=>String(t||"").replace(/\*\*(.+?)\*\*/g,"$1").replace(/^#{1,6}\s*/gm,"").replace(/^\s*[-*]\s+/gm,"• ");
 const inR=(d,f,t)=>!!d&&d>=f&&d<=t;
 const sumBy=(a,fn)=>a.reduce((x,y)=>x+(+fn(y)||0),0);
@@ -4796,13 +4796,74 @@ const mgWRow=x=>[jal(x.date),x.shift?esc(x.shift):"—",x.machineId?esc(mName(x.
 function mgQueue(f,t){ const Q=S.smsSeg.filter(s=>s.state==="queued"&&inR(s.date,f,t));
   return {n:Q.length,who:[...new Set(Q.map(s=>s.driver||s.phone||"ناشناس"))].slice(0,8)}; }
 
+/* ---------- تقسیم نسبتی مغایرت بچینگ ----------
+   رکوردی که حرف دستگاهش خوانده نشده در جدول «به تفکیک
+   دستگاه» جایی ندارد، پس متراژش مثل مغایرت درمی‌آید. به خواسته‌ی
+   کاربر، این مقدار با همان نسبتِ تولیدِ شناخته‌شده‌ی هر دستگاه بین
+   آنها پخش می‌شود.
+
+   دو قاعده‌ی سخت که رعایت شده:
+   ۱. عدد خام پاک نمی‌شود — مقدار ثبت‌شده (`raw`) و مقدار
+      تخصیصی (`add`) جدا نگه داشته می‌شوند و در گزارش برچسب می‌خورند.
+   ۲. اگر هیچ دستگاهی تولید شناخته‌شده نداشته باشد، نسبتی وجود ندارد و
+      هیچ عددی ساخته نمی‌شود؛ مغایرت سر جایش می‌ماند.
+
+   توقف و تعمیرات به طور پیش‌فرض پخش نمی‌شوند، چون توقف رویداد
+   واقعی یک دستگاه است و پخش‌کردنش آمار خرابی را دروغ می‌کند. از
+   تنظیمات قابل تغییر است. */
+const PRO_ALL=[["vol","متراژ (م³)"],["tons","تناژ (تن)"],["loads","تعداد بارگیری"],["stopMin","دقیقه توقف"],["rep","تعمیرات"]];
+const PRO_DEF=["vol","tons","loads"];
+const proOn=()=>LS.get("proRata",true)!==false;
+const proFields=()=>{const v=LS.get("proFields",null); return Array.isArray(v)&&v.length?v:PRO_DEF;};
+const proRound=(v,k)=>k==="loads"||k==="rep"||k==="stopMin"?Math.round(v):Math.round(v*10)/10;
+function proRata(rows,extra,keys,basis){
+  keys=(keys||proFields()).slice(); basis=basis||"vol"; extra=extra||{};
+  const out=(rows||[]).map(r=>Object.assign({},r,{raw:{},add:{}}));
+  /* نام ستون متراژ در همه‌ی گزارش‌ها یکی نیست (جایی `vol` و جایی `m3`)؛
+     پس عدد خام برای هر کلیدی که واقعاً در کار است نگه داشته می‌شود. */
+  const kAll=[...new Set(PRO_ALL.map(z=>z[0]).concat(keys).concat([basis]))];
+  out.forEach(r=>kAll.forEach(k=>{ r.raw[k]=+r[k]||0; }));
+  const res={rows:out,ok:false,extra,basis,keys,used:[],reason:""};
+  if(!proOn()){ res.reason="off"; return res; }
+  if(!keys.some(k=>Math.abs(+extra[k]||0)>1e-6)){ res.reason="none"; return res; }
+  const tot=out.reduce((a,r)=>a+(+r.raw[basis]||0),0);
+  if(!out.length||!(tot>0)){ res.reason="nobase"; return res; }
+  for(const k of keys){
+    const E=+extra[k]||0; if(Math.abs(E)<=1e-6) continue;
+    let acc=0, big=0;
+    out.forEach((r,i)=>{ if((+r.raw[basis]||0)>(+out[big].raw[basis]||0)) big=i;
+      const v=proRound(E*(+r.raw[basis]||0)/tot,k); r.add[k]=v; acc+=v; });
+    /* باقی‌مانده‌ی گردکردن روی دستگاهی می‌نشیند که بیشترین سهم را
+       دارد، تا جمع تخصیص‌ها دقیقاً برابر مغایرت بشود. */
+    if(Math.abs(E-acc)>1e-9) out[big].add[k]=proRound((out[big].add[k]||0)+(E-acc),k);
+    out.forEach(r=>{ r[k]=(+r.raw[k]||0)+(+r.add[k]||0); });
+    res.used.push(k);
+  }
+  res.ok=res.used.length>0; return res; }
+/* سبد بی‌دستگاه: رکوردهایی که دستگاهشان خالی است یا در فهرست بچینگ نیست. */
+function batchUnasg(P,plants){
+  const ids=new Set((plants||S.machines.filter(m=>m.type==="بچینگ")).map(m=>m.id));
+  const U=(P||[]).filter(x=>!ids.has(x.machineId));
+  return {n:U.length,rows:U,vol:sumBy(U,x=>+x.volume||0),tons:sumBy(U,x=>+x.tons||0),
+    loads:sumBy(U,x=>Math.round(+x.loads||0)),stopMin:0,rep:sumBy(U,x=>Math.round(+x.rep||0))}; }
+/* یک جمله‌ی توضیح که کنار هر جدول تخصیص‌داده می‌آید. */
+function proNote(pr){
+  if(!pr) return "";
+  const names=pr.keys.map(k=>(PRO_ALL.find(z=>z[0]===k)||[,k])[1]);
+  if(pr.reason==="none") return "";
+  if(pr.reason==="off") return `<div class="note">تقسیم نسبتی خاموش است؛ ${f1(pr.extra.vol||0)} م³ بی‌دستگاه در جدول نیامده است. از تنظیمات روشن می‌شود.</div>`;
+  if(pr.reason==="nobase") return `<div class="note" style="color:var(--bad)">${f1(pr.extra.vol||0)} م³ تولید بدون دستگاه مانده، ولی هیچ دستگاهی تولید شناخته‌شده ندارد، پس نسبتی برای تقسیم نیست و عددی ساخته نشد.</div>`;
+  return `<div class="note">${f1(pr.extra.vol||0)} م³ تولیدِ بی‌دستگاه (${fa(pr.extra.n||0)} رکورد) با همان نسبتِ سهم تولید بین دستگاه‌ها تقسیم شده است (${esc(names.join("، "))}). ستون «ثبت‌شده» عدد خام است و ستون «تخصیصی» سهمی که از مغایرت افزوده شده. توقف و خرابی تقسیم نمی‌شوند مگر در تنظیمات خواسته شود.</div>`; }
+
 /* ---------- ۱) بچینگ ---------- */
 function mgBatch(f,t){
   const P=S.opprod.filter(x=>inR(x.date,f,t));
   const plants=S.machines.filter(m=>m.type==="بچینگ");
-  const byPlant=plants.map(m=>{ const L=P.filter(x=>x.machineId===m.id);
-    return {id:m.id,name:m.name,n:L.length,vol:sumBy(L,x=>x.volume),tons:sumBy(L,x=>x.tons),loads:sumBy(L,x=>x.loads)}; })
+  const byPlant0=plants.map(m=>{ const L=P.filter(x=>x.machineId===m.id);
+    return {id:m.id,name:m.name,n:L.length,vol:sumBy(L,x=>x.volume),tons:sumBy(L,x=>x.tons),loads:sumBy(L,x=>Math.round(+x.loads||0))}; })
     .filter(x=>x.n||x.vol);
+  /* تولیدی که دستگاهش خوانده نشده با نسبت سهم تولید پخش می‌شود. */
+  const unB=batchUnasg(P,plants), prB=proRata(byPlant0,unB,proFields(),"vol"), byPlant=prB.rows;
   const opM={}; P.forEach(x=>{ const k=x.contactId||x.driver||"نامشخص";
     const o=opM[k]||(opM[k]={name:cName(x.contactId)||x.driver||"نامشخص",n:0,vol:0,tons:0,loads:0,rep:0,shifts:new Set()});
     o.n++; o.vol+=+x.volume||0; o.tons+=+x.tons||0; o.loads+=Math.round(+x.loads||0); o.rep+=+x.rep||0;
@@ -4844,7 +4905,7 @@ function mgBatch(f,t){
   Is.forEach(x=>{ if(x.by) iN[x.by]=(iN[x.by]||0)+1; });
   const wmach={}; Wk.forEach(x=>{ const k=x.machineId||"نامشخص"; wmach[k]=(wmach[k]||0)+1; });
   const dayN=new Set(P.map(x=>x.date)).size, span=days(t,f)+1;
-  return {P,byPlant,ops,St,Ft,cause,reps,repN,Wk,Is,
+  return {P,byPlant,byPlant0,unasg:unB,pro:prB,ops,St,Ft,cause,reps,repN,Wk,Is,
     wcat:Object.entries(wcat).sort((a,b)=>b[1]-a[1]),
     wby:Object.values(wby).map(o=>Object.assign(o,{dayN:o.days.size})).sort((a,b)=>b.n-a.n),
     wmach:Object.entries(wmach).sort((a,b)=>b[1]-a[1]),dayN,span,
@@ -4934,8 +4995,15 @@ function mgBatchHtml(D){ const B=D.batch;
     <div class="kpi"><div class="n">${fa(Math.round(B.stopMin))}</div><div class="l">دقیقه توقف و خواب بچینگ</div></div>
     <div class="kpi"><div class="n">${fa(B.Wk.length||B.repN)}</div><div class="l">کار و تعمیر اوپراتور</div></div>
     <div class="kpi"><div class="n">${B.Is.length?bad(fa(B.Is.length),true):"۰"}</div><div class="l">عیب اعلام‌شده‌ی انجام‌نشده</div></div></div>
-   ${B.byPlant.length?`<h4>به تفکیک دستگاه</h4>${tbl(["دستگاه","شیفت گزارش‌شده","متراژ (م³)","تناژ (تن)","بارگیری"],
-     B.byPlant.map(x=>[esc(x.name),fa(x.n),f1(x.vol),f1(x.tons),x.loads?fa(Math.round(x.loads)):"—"]))}`:""}
+   ${B.byPlant.length?`<h4>به تفکیک دستگاه</h4>${proNote(B.pro)}${
+     B.pro.ok
+      ? tbl(["دستگاه","شیفت گزارش‌شده","متراژ ثبت‌شده","متراژ تخصیصی","متراژ جمع (م³)","سهم","تناژ (تن)","بارگیری"],
+         B.byPlant.map(x=>[esc(x.name),fa(x.n),f1(x.raw.vol),x.add.vol?`<span style="color:var(--brand)">+${f1(x.add.vol)}</span>`:"—",`<b>${f1(x.vol)}</b>`,
+           B.vol?fa(Math.round(x.raw.vol/(B.vol-(B.unasg.vol||0)||1)*100))+"٪":"—",f1(x.tons),x.loads?fa(Math.round(x.loads)):"—"])
+         .concat([["<b>جمع</b>",fa(sumBy(B.byPlant,x=>x.n)),`<b>${f1(sumBy(B.byPlant,x=>x.raw.vol))}</b>`,`<b>+${f1(sumBy(B.byPlant,x=>+x.add.vol||0))}</b>`,`<b>${f1(sumBy(B.byPlant,x=>x.vol))}</b>`,"۱۰۰٪",`<b>${f1(sumBy(B.byPlant,x=>x.tons))}</b>`,`<b>${fa(sumBy(B.byPlant,x=>Math.round(+x.loads||0)))}</b>`]]))
+      : tbl(["دستگاه","شیفت گزارش‌شده","متراژ (م³)","تناژ (تن)","بارگیری"],
+         B.byPlant.map(x=>[esc(x.name),fa(x.n),f1(x.vol),f1(x.tons),x.loads?fa(Math.round(x.loads)):"—"])
+         .concat(B.unasg.vol>0?[[`<span style="color:var(--bad)">دستگاه نامشخص</span>`,fa(B.unasg.n),f1(B.unasg.vol),f1(B.unasg.tons),B.unasg.loads?fa(B.unasg.loads):"—"]]:[]))}`:""}
    ${B.ops.length?`<h4>به تفکیک اوپراتور</h4>${tbl(["اوپراتور","شیفت کاری","متراژ (م³)","تناژ (تن)","بارگیری","کار و تعمیر","عیب اعلام‌شده"],
      B.ops.map(x=>[esc(x.name),fa(x.days),f1(x.vol),f1(x.tons),x.loads?fa(x.loads):"—",fa(x.wn),x.iss?fa(x.iss):"۰"]))}
      <div class="note">متراژ معیار سنجش اوپراتور است؛ ساعت کار تنها وقتی شمرده می‌شود که دستگاه زیر نُرم سرویس خود بیفتد.</div>`:""}
@@ -5244,6 +5312,16 @@ function vOps(){const {f,t}=repRange(), RA=S.opprod.filter(x=>inR(x.date,f,t)), 
      [...ops.map(c=>{const s_=sumBy(R.filter(x=>x.contactId===c),x=>x.volume); return [esc(cName(c)||"نامشخص"),...usedP.map(p=>fa(Math.round(cell(c,p.id)))),`<b>${fa(Math.round(s_))}</b>`,f1(sumBy(R.filter(x=>x.contactId===c),opT)),fa(reps.filter(l=>l.by===c).length+RA.filter(x=>x.contactId===c&&!(+x.volume>0)).length)];}),
       ["<b>جمع دستگاه</b>",...usedP.map(p=>`<b>${fa(Math.round(sumBy(R.filter(x=>x.machineId===p.id),x=>x.volume)))}</b>`),`<b>${fa(Math.round(tot))}</b>`,f1(sumBy(R,opT)),fa(reps.length+RA.length-R.length)]])
      :'<div class="empty">در این بازه تولیدی برای اوپراتورها ثبت نشده.</div>'}
+   ${(()=>{ if(!R.length) return "";
+     const rows=usedP.map(pp=>({id:pp.id,name:pp.name,vol:sumBy(R.filter(x=>x.machineId===pp.id),x=>+x.volume||0),
+       tons:sumBy(R.filter(x=>x.machineId===pp.id),opT),loads:sumBy(R.filter(x=>x.machineId===pp.id),x=>Math.round(+x.loads||0))}));
+     const un=batchUnasg(R,plants), pr=proRata(rows,un,proFields(),"vol");
+     if(!un.vol) return "";
+     return `<h4 style="margin:10px 0 4px">تقسیم تولیدِ بی‌دستگاه</h4>${proNote(pr)}${
+       pr.ok?tbl(["دستگاه","ثبت‌شده (م³)","تخصیصی (م³)","جمع (م³)"],
+         pr.rows.map(x=>[esc(x.name),f1(x.raw.vol),x.add.vol?`<span style="color:var(--brand)">+${f1(x.add.vol)}</span>`:"—",`<b>${f1(x.vol)}</b>`])
+         .concat([["<b>جمع</b>",`<b>${f1(sumBy(pr.rows,x=>x.raw.vol))}</b>`,`<b>+${f1(sumBy(pr.rows,x=>+x.add.vol||0))}</b>`,`<b>${f1(sumBy(pr.rows,x=>x.vol))}</b>`]]))
+       :tbl(["مورد","متراژ (م³)","رکورد"],[["دستگاه نامشخص",f1(un.vol),fa(un.n)]])}`; })()}
    ${RA.length?`<details style="margin-top:8px"><summary>آخرین ثبت‌ها و فعالیت‌ها</summary>${[...RA].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20).map(x=>`<div class="item"><div class="t">${esc(cName(x.contactId))} • ${x.machineId?esc(mName(x.machineId)):"دستگاه نامشخص"} • ${+x.volume>0?f1(x.volume)+" م³"+(x.tons?" • "+f1(x.tons)+" تن":""):"فعالیت"}${x.src==="sms"?'<span class="tag">پیامک</span>':""}</div><div class="m">${jal(x.date)} • شیفت ${esc(x.shift||"روز")}${x.grade?" • "+esc(x.grade):""}${x.note?" • "+esc(x.note):""}</div>
      <div class="row" style="margin-top:6px"><button class="danger" data-opdel="${x.id}">حذف</button></div></div>`).join("")}</details>`:""}
    </div>
@@ -5615,7 +5693,21 @@ function monData(ym){ const L=S.msum.filter(x=>x.ym===ym);
     rcost:a.rcost+ +b.rcost,fuel:a.fuel+ +b.fuel,avail:Math.max(a.avail,+b.avail)}),{m3:0,cem:0,waste:0,wash:0,rcost:0,fuel:0,avail:0}):null;
   const bySec={}; for(const x of mach){ const k=x.sec||"other"; const o=bySec[k]||(bySec[k]={n:0,out:0,lit:0,sleep:0,bad:0,ft:0,cost:0});
     o.n+=+x.n; o.out+=+x.out; o.lit+=+x.lit; o.sleep+=+x.sleep; o.bad+=+x.bad; o.ft+=+x.ft; o.cost+=+x.cost; }
+  /* تفکیک تولید ماه به دستگاه بچینگ، به‌علاوه‌ی تقسیم نسبتی مغایرت:
+     اختلاف «تولید کل ماه» با جمع ردیف‌های اپراتور، به‌علاوه‌ی ردیف‌هایی
+     که دستگاهشان خالی مانده، با نسبت سهم تولید بین دستگاه‌ها پخش می‌شود. */
+  const bp={}; let bpNo=0, bpNoN=0;
+  for(const x of prod){ const v=+x.m3||0, tn=+x.tons||0;
+    if(x.machineId&&(S.machines.find(m=>m.id===x.machineId)||{}).type==="بچینگ"){
+      const g=bp[x.machineId]||(bp[x.machineId]={id:x.machineId,name:mName(x.machineId),vol:0,tons:0,n:0});
+      g.vol+=v; g.tons+=tn; g.n++; }
+    else { bpNo+=v; bpNoN++; } }
+  const bRows=Object.values(bp), rowSum=sumBy(prod,x=>+x.m3||0);
+  const gap=p&&+p.m3>0?+p.m3-rowSum:0;
+  const bEx={vol:+(bpNo+Math.max(0,gap)).toFixed(1),tons:0,loads:0,n:bpNoN+(gap>0.5?1:0)};
+  const bPro=proRata(bRows,bEx,["vol"],"vol");
   return {ym,plant:p,plantN:pl.length,notes,mach,prod,pump,staff,bySec,
+    bSplit:bPro.rows,bPro,bGap:+gap.toFixed(1),bNoMach:+bpNo.toFixed(1),bRowSum:+rowSum.toFixed(1),
     tot:{n:sumBy(mach,x=>x.n),lit:sumBy(mach,x=>x.lit),sleep:sumBy(mach,x=>x.sleep),bad:sumBy(mach,x=>x.bad),
       ft:sumBy(mach,x=>x.ft),cost:sumBy(mach,x=>x.cost),m3:sumBy(prod,x=>x.m3),pm3:sumBy(pump,x=>x.m3)}}; }
 function monNotes(D){ const o=[];
@@ -5630,7 +5722,7 @@ function monNotes(D){ const o=[];
   const top=Object.entries(pr).sort((a,b)=>b[1]-a[1])[0];
   if(top&&top[1]>0) o.push(`بیشترین پمپاژ: پروژه‌ی <b>${esc(top[0])}</b> با ${fa(+top[1].toFixed(1))} م³.`);
   if(D.plant&&D.plant.m3&&D.tot.m3&&Math.abs(D.plant.m3-D.tot.m3)/D.plant.m3>0.05)
-    o.push(`تولید کل ماه ${fa(D.plant.m3)} م³ نوشته شده ولی جمع تولید اپراتورها ${fa(D.tot.m3)} م³ است — ${fa(Math.abs(Math.round(D.plant.m3-D.tot.m3)))} م³ اختلاف.`);
+    o.push(`تولید کل ماه ${fa(D.plant.m3)} م³ نوشته شده ولی جمع تولید اپراتورها ${fa(D.tot.m3)} م³ است — ${fa(Math.abs(Math.round(D.plant.m3-D.tot.m3)))} م³ اختلاف.${D.bPro&&D.bPro.ok?" این اختلاف در جدول «به تفکیک دستگاه» با نسبت سهم تولید تقسیم شده است؛ عدد خام هم کنارش مانده.":""}`);
   if(D.plant&&D.plant.fuel&&D.tot.lit&&Math.abs(D.plant.fuel-D.tot.lit)/D.plant.fuel>0.1)
     o.push(`گازوئیل کل ${fa(D.plant.fuel)} لیتر است ولی جمع ماشین‌ها ${fa(D.tot.lit)} لیتر — اختلاف ${fa(Math.abs(Math.round(D.plant.fuel-D.tot.lit)))} لیتر.`);
   const abs=[...D.staff].sort((a,b)=>+b.abs-+a.abs)[0];
@@ -5662,6 +5754,14 @@ function vMonth(){ const Y=monYMs(), cur=LS.get("monYM","")||Y[0]||lastYM(), D=m
       Object.entries(D.bySec).map(q=>[secTag(q[0])+secN(q[0]),fa(q[1].n),fa(q[1].lit),fa(q[1].bad),fa(q[1].ft)])):""}</div>`:""}
   ${D.prod.length?`<div class="card"><h3>تولید بچینگ ${ymLabel(cur)}</h3>
     ${chart("bar",D.prod.map(x=>(x.driver||cName(x.contactId)||"؟")+(x.machineId?" "+(S.machines.find(m=>m.id===x.machineId)||{}).code:"")),D.prod.map(x=>+x.m3||0),secC("batch"))}
+    ${D.bSplit&&D.bSplit.length?`<h4 style="margin:10px 0 4px">به تفکیک دستگاه بچینگ</h4>${proNote(D.bPro)}${
+      D.bPro.ok
+       ? tbl(["دستگاه","متراژ ثبت‌شده","متراژ تخصیصی","متراژ جمع (م³)","سهم"],
+          D.bSplit.map(x=>[esc(x.name),f1(x.raw.vol),x.add.vol?`<span style="color:var(--brand)">+${f1(x.add.vol)}</span>`:"—",`<b>${f1(x.vol)}</b>`,
+            fa(Math.round(x.vol/(sumBy(D.bSplit,y=>y.vol)||1)*100))+"٪"])
+          .concat([["<b>جمع</b>",`<b>${f1(sumBy(D.bSplit,x=>x.raw.vol))}</b>`,`<b>+${f1(sumBy(D.bSplit,x=>+x.add.vol||0))}</b>`,`<b>${f1(sumBy(D.bSplit,x=>x.vol))}</b>`,"۱۰۰٪"]]))
+       : tbl(["دستگاه","متراژ (م³)","سهم"],
+          D.bSplit.map(x=>[esc(x.name),f1(x.vol),fa(Math.round(x.vol/(sumBy(D.bSplit,y=>y.vol)||1)*100))+"٪"]))}`:""}
     ${tbl(["اپراتور","دستگاه","شیفت","متراژ","تناژ","شیفت کاری","تعمیرات"],
       [...D.prod].sort((a,b)=>+b.m3-+a.m3).map(x=>[esc(x.driver||cName(x.contactId)),x.machineId?esc(mName(x.machineId)):"—",x.shift||"—",
         fa(x.m3),x.tons?fa(x.tons):"—",x.days?fa(x.days):"—",x.rep?fa(x.rep):"۰"]))}</div>`:""}
@@ -5980,7 +6080,251 @@ function vViz(){ const sp=vzSpan(), L=vzList();
        <button class="ghost" data-vzx="${v.k}">اکسل</button>
        <button class="ghost" data-vzh="${v.k}">HTML</button></div></div>`;}).join("")}`; }
 
-function vRep(){const sub={mgmt:vMgmt,viz:vViz,out:vOut,edit:vEdit,sum:vRepSum,month:vMonth,dump:vDumpRep,cmp:vCmp,kpi:vKpi,rel:vRel,exp:vExp,exc:vExc,recon:vRecon,ops:vOps,pump:vPump,parts:vParts,ret:vRet,tire:vTireRep}[rsub]||vRepSum;
+/* ---------- گزارش جامع بچینگ (یک ماه کامل) ----------
+   همه‌ی چیزی که درباره‌ی بچینگ در برنامه هست، در یک جا و برای یک ماه شمسی:
+   پیامک‌های دریافتی، تولید به تفکیک دستگاه و اوپراتور و شیفت، کار و تعمیر
+   خودِ اوپراتورها، عیب‌های اعلام‌شده، خرابی رسمی و خواب دستگاه، توقفات با
+   علت، بتن برگشتی، نمودارها و تقسیم نسبتی مغایرت.
+
+   دو قاعده‌ی پروژه که اینجا سخت‌گیرانه رعایت شده:
+   ۱. منبع تولید یکی است، نه مخلوط: اگر ماهی ثبت روزانه دارد از همان خوانده
+      می‌شود؛ اگر ندارد و فقط فرم ماهانه‌ی دستی دارد، از آن. هیچ‌وقت جمعِ
+      هر دو، چون دوبار شمردن می‌شد.
+   ۲. جای بی‌داده «داده ناکافی» می‌نویسد، نه صفر. */
+const bfYM=()=>LS.get("bfYM","")||lastYM();
+function bfMonths(n){ const j=isoToJ(todayISO()), out=[]; let y=j.jy, m=j.jm;
+  for(let i=0;i<(n||14);i++){ out.push(y+"/"+String(m).padStart(2,"0")); m--; if(m<1){ m=12; y--; } }
+  return out; }
+function bfRange(ym){ const p=String(ym||"").split("/"), y=+toEn(p[0]), m=+toEn(p[1]);
+  if(!(y>1300)||!(m>=1&&m<=12)) { const t=todayISO(); return {f:t,t:t}; }
+  const f=jToIso(y,m,1), ny=m===12?y+1:y, nm=m===12?1:m+1;
+  return {f,t:addDays(jToIso(ny,nm,1),-1)}; }
+
+function bfData(ym){
+  const {f,t}=bfRange(ym), plants=S.machines.filter(m=>m.type==="بچینگ");
+  const D={ym,f,t,plants,src:"",warn:[]};
+
+  /* ---- منبع تولید ---- */
+  const P=S.opprod.filter(x=>inR(x.date,f,t)), R=P.filter(x=>+x.volume>0);
+  const MS=S.msum.filter(x=>x.ym===ym), mprod=MS.filter(x=>x.kind==="prod");
+  const mplant=MS.filter(x=>x.kind==="plant");
+  D.monthTotal=mplant.length?sumBy(mplant,x=>+x.m3||0):0;
+  D.monthN=mplant.length;
+
+  if(R.length){ D.src="daily"; D.P=P; D.R=R;
+    D.rows=plants.map(m=>{ const L=R.filter(x=>x.machineId===m.id);
+      return {id:m.id,name:m.name,n:L.length,vol:sumBy(L,x=>+x.volume||0),
+        tons:sumBy(L,x=>+x.tons||(+x.volume||0)*M3_TON),loads:sumBy(L,x=>Math.round(+x.loads||0)),
+        days:new Set(L.map(x=>x.date)).size}; }).filter(x=>x.n||x.vol);
+    D.un=batchUnasg(R,plants);
+    /* اگر خلاصه‌ی کل ماه هم ثبت شده و از جمع روزانه بیشتر است، همان اختلاف
+       هم مغایرت است و با نسبت سهم تقسیم می‌شود. */
+    const gap=D.monthTotal>0?D.monthTotal-sumBy(R,x=>+x.volume||0):0;
+    if(gap>0.5){ D.un=Object.assign({},D.un,{vol:+(D.un.vol+gap).toFixed(1),n:D.un.n+1}); D.gap=+gap.toFixed(1); }
+    D.ops=[...new Set(R.map(x=>x.contactId))].map(c=>({id:c,name:cName(c)||"نامشخص",
+      vol:sumBy(R.filter(x=>x.contactId===c),x=>+x.volume||0),
+      tons:sumBy(R.filter(x=>x.contactId===c),x=>+x.tons||(+x.volume||0)*M3_TON),
+      loads:sumBy(R.filter(x=>x.contactId===c),x=>Math.round(+x.loads||0)),
+      shifts:R.filter(x=>x.contactId===c).length,
+      days:new Set(R.filter(x=>x.contactId===c).map(x=>x.date)).size})).sort((a,b)=>b.vol-a.vol);
+    D.cell=(c,p)=>sumBy(R.filter(x=>x.contactId===c&&x.machineId===p),x=>+x.volume||0);
+    D.byShift=["روز","شب",""].map(sh=>({sh:sh||"نامشخص",
+      n:R.filter(x=>(x.shift||"")===sh).length,vol:sumBy(R.filter(x=>(x.shift||"")===sh),x=>+x.volume||0)}))
+      .filter(x=>x.n);
+    const dd={}; R.forEach(x=>{ const d=isoToJ(x.date).jd; dd[d]=(dd[d]||0)+(+x.volume||0); });
+    const lastD=isoToJ(t).jd; D.daily=[];
+    for(let i=1;i<=lastD;i++) D.daily.push({d:i,vol:+(dd[i]||0).toFixed(1)});
+    D.vol=sumBy(R,x=>+x.volume||0); D.tons=sumBy(R,x=>+x.tons||(+x.volume||0)*M3_TON);
+    D.loads=sumBy(R,x=>Math.round(+x.loads||0)); D.days=new Set(R.map(x=>x.date)).size;
+    D.shiftsN=R.length;
+  } else if(mprod.length){ D.src="month"; D.P=[]; D.R=[];
+    const bp={}; let no=0,noN=0;
+    mprod.forEach(x=>{ const v=+x.m3||0, tn=+x.tons||0;
+      if(x.machineId&&(S.machines.find(m=>m.id===x.machineId)||{}).type==="بچینگ"){
+        const g=bp[x.machineId]||(bp[x.machineId]={id:x.machineId,name:mName(x.machineId),n:0,vol:0,tons:0,loads:0,days:0});
+        g.vol+=v; g.tons+=tn; g.n++; g.days=Math.max(g.days,+x.days||0); }
+      else { no+=v; noN++; } });
+    D.rows=Object.values(bp);
+    const rowSum=sumBy(mprod,x=>+x.m3||0);
+    const gap=D.monthTotal>0?D.monthTotal-rowSum:0;
+    if(gap>0.5) D.gap=+gap.toFixed(1);
+    D.un={n:noN+(gap>0.5?1:0),vol:+(no+Math.max(0,gap)).toFixed(1),tons:0,loads:0,stopMin:0,rep:0,rows:[]};
+    D.ops=mprod.map(x=>({id:x.contactId,name:x.driver||cName(x.contactId)||"نامشخص",
+      vol:+x.m3||0,tons:+x.tons||0,loads:0,shifts:+x.days||0,days:+x.days||0,
+      mach:x.machineId?mName(x.machineId):"",shift:x.shift||"",rep:+x.rep||0})).sort((a,b)=>b.vol-a.vol);
+    D.byShift=[]; D.daily=[];
+    D.vol=D.monthTotal>0?D.monthTotal:rowSum; D.tons=sumBy(mprod,x=>+x.tons||0);
+    D.loads=0; D.days=0; D.shiftsN=mprod.length;
+  } else { D.src="none"; D.rows=[]; D.ops=[]; D.un={n:0,vol:0,tons:0,loads:0,stopMin:0,rep:0,rows:[]};
+    D.byShift=[]; D.daily=[]; D.vol=0; D.tons=0; D.loads=0; D.days=0; D.shiftsN=0; }
+
+  D.pro=proRata(D.rows,D.un,proFields(),"vol");
+
+  /* ---- کار و تعمیر اوپراتورها، عیب‌های اعلام‌شده ---- */
+  D.work=S.log.filter(x=>x.kind==="oprepair"&&inR(x.date,f,t)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  D.issue=S.log.filter(x=>x.kind==="opissue"&&inR(x.date,f,t)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const wc={}; D.work.forEach(x=>{ const c=opwCat(x.title); wc[c]=(wc[c]||0)+1; });
+  D.wcat=Object.entries(wc).sort((a,b)=>b[1]-a[1]);
+  const wo={}; D.work.forEach(x=>{ const k=x.by||"نامشخص"; wo[k]=(wo[k]||0)+1; });
+  D.wby=Object.entries(wo).sort((a,b)=>b[1]-a[1]);
+  const wm={}; D.work.forEach(x=>{ const k=x.machineId||""; wm[k]=(wm[k]||0)+1; });
+  D.wmach=Object.entries(wm).sort((a,b)=>b[1]-a[1]);
+
+  /* ---- خرابی رسمی و خواب ---- */
+  const isB=x=>(x.sec||secOf(x.machineId))==="batch"||/بچینگ/.test(x.cat||"")||/بچینگ/.test(x.title||"");
+  D.faults=S.faults.filter(x=>inR(x.date,f,t)&&isB(x)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  D.downH=sumBy(D.faults,x=>+x.downH||0);
+  D.open=D.faults.filter(x=>x.status!=="fixed");
+
+  /* ---- توقفات ---- */
+  D.stops=S.stops.filter(x=>inR(x.date,f,t)&&isB(x));
+  const cz={}; D.stops.forEach(x=>{ const k=x.cat||x.cause||"سایر"; cz[k]=(cz[k]||0)+(+x.min||0); });
+  D.faults.forEach(x=>{ if(+x.downH>0){ const k="خواب خرابی"+(x.cause&&x.cause!=="سایر"?" — "+x.cause:"");
+    cz[k]=(cz[k]||0)+(+x.downH||0)*60; } });
+  D.cause=Object.entries(cz).sort((a,b)=>b[1]-a[1]);
+  D.stopMin=sumBy(D.stops,x=>+x.min||0)+D.downH*60;
+
+  /* ---- پیامک‌های بچینگ ---- */
+  D.sms=S.sms.filter(x=>inR(x.date,f,t)&&(smsKind(x)==="batch"||x.type==="batch"))
+    .sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0));
+  D.queued=S.smsSeg.filter(x=>x.state==="queued"&&inR(x.date,f,t)).length;
+
+  /* ---- بتن برگشتی و سیمان ---- */
+  D.ret=S.returns.filter(x=>inR(x.date,f,t));
+  D.retVol=sumBy(D.ret,x=>+x.volume||0);
+
+  /* ---- هشدارها ---- */
+  if(D.src==="none") D.warn.push("برای این ماه نه ثبت روزانه‌ی تولید هست و نه فرم ماهانه‌ی دستی؛ هیچ عددی ساخته نشد.");
+  if(D.gap) D.warn.push(`خلاصه‌ی کل ماه ${f1(D.monthTotal)} م³ است ولی جمع ردیف‌ها ${f1(D.monthTotal-D.gap)} م³ — ${f1(D.gap)} م³ اختلاف که در تقسیم نسبتی لحاظ شد.`);
+  if(D.monthN>1) D.warn.push(`برای این ماه ${fa(D.monthN)} برگه‌ی «خلاصه‌ی کل ماه» ثبت شده و اعدادشان جمع شده‌اند؛ یکی را حذف کن.`);
+  if(D.queued) D.warn.push(`${fa(D.queued)} قطعه‌ی پیامک در صف تأیید مانده و در آمار نیامده است.`);
+  if(D.un.vol>0&&!D.pro.ok&&D.pro.reason==="nobase") D.warn.push(`${f1(D.un.vol)} م³ تولید بی‌دستگاه مانده و هیچ دستگاهی تولید شناخته‌شده ندارد؛ نسبتی برای تقسیم نیست.`);
+  if(D.open.length) D.warn.push(`${fa(D.open.length)} پرونده‌ی خرابی بچینگ در این ماه باز مانده است.`);
+  if(D.issue.length) D.warn.push(`${fa(D.issue.length)} عیب را اوپراتورها اعلام کرده‌اند که نتیجه‌ی عملیاتی ندارد.`);
+  return D; }
+
+const BF_SRC={daily:"ثبت روزانه (پیامک و فرم بارگیری)",month:"فرم ماهانه‌ی دستی",none:"بدون داده"};
+function bfBody(D,ai){
+  const kpi=(l,v,s)=>`<div class="kpi"><div class="n">${v}</div><div class="l">${l}${s?`<br><span style="opacity:.75">${s}</span>`:""}</div></div>`;
+  const pSum=D.pro.ok?sumBy(D.pro.rows,x=>x.vol):sumBy(D.rows,x=>x.vol);
+  return `
+  <div class="card"><h3>گزارش جامع بچینگ — ${ymLabel(D.ym)}</h3>
+   <div class="note">بازه: ${jal(D.f)} تا ${jal(D.t)} • منبع تولید: <b>${BF_SRC[D.src]}</b>${D.src==="daily"?" (فرم ماهانه با آن جمع نمی‌شود، فقط برای مغایرت‌گیری به کار می‌رود)":""}</div>
+   ${D.src==="none"?'<div class="empty">داده ناکافی — برای این ماه تولیدی ثبت نشده است.</div>':`<div class="kpis">
+    ${kpi("تولید بتن",f1(pSum)+" م³",D.pro.ok?`${f1(sumBy(D.pro.rows,x=>x.raw.vol))} ثبت‌شده + ${f1(sumBy(D.pro.rows,x=>+x.add.vol||0))} تخصیصی`:"")}
+    ${kpi("تناژ",D.tons?f1(D.tons)+" تن":"داده ناکافی","")}
+    ${kpi("تعداد بارگیری",D.loads?fa(D.loads):"داده ناکافی","")}
+    ${kpi("روز دارای گزارش",D.days?fa(D.days)+" روز":"داده ناکافی",D.days?`میانگین ${f1(pSum/D.days)} م³ در روز`:"")}
+    ${kpi("شیفت گزارش‌شده",fa(D.shiftsN),"")}
+    ${kpi("توقف و خواب",D.stopMin?fa(Math.round(D.stopMin))+" دقیقه":"۰",D.stopMin?f1(D.stopMin/60)+" ساعت":"")}
+    ${kpi("کار و تعمیر اوپراتور",fa(D.work.length),"")}
+    ${kpi("عیب اعلام‌شده‌ی انجام‌نشده",fa(D.issue.length),"")}
+    ${kpi("پیامک بچینگ",fa(D.sms.length),D.queued?`${fa(D.queued)} در صف`:"")}
+    ${kpi("خرابی بچینگ",fa(D.faults.length),D.downH?`${f1(D.downH)} ساعت خواب`:"")}
+   </div>`}</div>
+
+  ${D.warn.length?`<div class="card"><h3>⚠️ هشدارها و مغایرت‌ها</h3>${D.warn.map(x=>`<div class="item"><div class="t" style="font-weight:400">${x}</div></div>`).join("")}</div>`:""}
+
+  ${D.rows.length?`<div class="card"><h3>تولید به تفکیک دستگاه بچینگ</h3>${proNote(D.pro)}
+   ${D.pro.ok
+     ? tbl(["دستگاه","ثبت‌شده (م³)","تخصیصی از مغایرت (م³)","جمع (م³)","سهم","تناژ (تن)","بارگیری"],
+        D.pro.rows.map(x=>[esc(x.name),f1(x.raw.vol),x.add.vol?`<span style="color:var(--brand)">+${f1(x.add.vol)}</span>`:"—",`<b>${f1(x.vol)}</b>`,
+          fa(Math.round(x.vol/(pSum||1)*100))+"٪",x.tons?f1(x.tons):"—",x.loads?fa(Math.round(x.loads)):"—"])
+        .concat([["<b>جمع</b>",`<b>${f1(sumBy(D.pro.rows,x=>x.raw.vol))}</b>`,`<b>+${f1(sumBy(D.pro.rows,x=>+x.add.vol||0))}</b>`,`<b>${f1(pSum)}</b>`,"۱۰۰٪",`<b>${f1(sumBy(D.pro.rows,x=>+x.tons||0))}</b>`,`<b>${fa(sumBy(D.pro.rows,x=>Math.round(+x.loads||0)))}</b>`]]))
+     : tbl(["دستگاه","متراژ (م³)","سهم","تناژ (تن)","بارگیری"],
+        D.rows.map(x=>[esc(x.name),f1(x.vol),fa(Math.round(x.vol/(pSum||1)*100))+"٪",x.tons?f1(x.tons):"—",x.loads?fa(Math.round(x.loads)):"—"])
+        .concat(D.un.vol>0?[[`<span style="color:var(--bad)">دستگاه نامشخص</span>`,f1(D.un.vol),"—","—","—"]]:[]))}
+   ${chart("bar",(D.pro.ok?D.pro.rows:D.rows).map(x=>String(x.name).slice(0,14)),(D.pro.ok?D.pro.rows:D.rows).map(x=>Math.round(x.vol)),"#0f766e")}
+   <div class="m">نمودار: متراژ هر دستگاه بچینگ در این ماه</div></div>`:""}
+
+  ${D.daily.length&&D.daily.some(x=>x.vol)?`<div class="card"><h3>روند تولید روزانه</h3>
+   ${chart("bar",D.daily.map(x=>fa(x.d)),D.daily.map(x=>Math.round(x.vol)),"#1f6feb")}
+   <div class="m">محور افقی: روز ${ymLabel(D.ym)} • روزهای بی‌گزارش صفر نشان داده می‌شوند، یعنی ثبتی نبوده</div></div>`:""}
+
+  ${D.ops.length?`<div class="card"><h3>عملکرد اوپراتورها</h3>
+   ${D.src==="daily"
+     ? tbl(["اوپراتور",...D.rows.map(p=>esc(p.name)),"جمع (م³)","تناژ","شیفت","روز","کار و تعمیر"],
+        D.ops.map(o=>[esc(o.name),...D.rows.map(p=>fa(Math.round(D.cell(o.id,p.id)))),`<b>${f1(o.vol)}</b>`,o.tons?f1(o.tons):"—",fa(o.shifts),fa(o.days),fa(D.work.filter(w=>w.by===o.id).length)]))
+     : tbl(["اوپراتور","دستگاه","شیفت","متراژ (م³)","تناژ","روز کاری","تعمیرات"],
+        D.ops.map(o=>[esc(o.name),esc(o.mach||"—"),esc(o.shift||"—"),f1(o.vol),o.tons?f1(o.tons):"—",o.days?fa(o.days):"—",fa(o.rep||0)]))}
+   ${chart("bar",D.ops.map(o=>String(o.name).split(" ")[0]),D.ops.map(o=>Math.round(o.vol)),"#6d4aff")}
+   <div class="m">تولید هر اوپراتور با عدد ثبت‌شده‌ی خودش حساب شده است؛ مغایرت روی دستگاه تقسیم می‌شود، نه روی نفر.</div></div>`:""}
+
+  ${D.byShift.length?`<div class="card"><h3>تولید به تفکیک شیفت</h3>
+   ${tbl(["شیفت","تعداد گزارش","متراژ (م³)","سهم"],D.byShift.map(x=>[esc(x.sh),fa(x.n),f1(x.vol),fa(Math.round(x.vol/(sumBy(D.byShift,y=>y.vol)||1)*100))+"٪"]))}</div>`:""}
+
+  ${D.work.length?`<div class="card"><h3>کار و تعمیر اوپراتورها (${fa(D.work.length)} مورد)</h3>
+   <div class="note">متن عیناً همان است که اوپراتور در گزارش شیفتش نوشته؛ خلاصه و دست‌کاری نشده. پرونده‌ی رسمی تعمیرات در آلکا می‌ماند.</div>
+   ${tbl(["نوع کار","تعداد"],D.wcat.map(([k,v])=>[esc(k),fa(v)]))}
+   ${D.wby.length?tbl(["اوپراتور","تعداد"],D.wby.map(([k,v])=>[esc(cName(k)||"نامشخص"),fa(v)])):""}
+   ${D.wmach.length?tbl(["دستگاه","تعداد"],D.wmach.map(([k,v])=>[k?esc(mName(k)):"نامشخص",fa(v)])):""}
+   ${tbl(["تاریخ","شیفت","دستگاه","اوپراتور","شرح کار"],D.work.slice(0,120).map(x=>[jal(x.date),esc(x.shift||"—"),x.machineId?esc(mName(x.machineId)):"نامشخص",esc(cName(x.by)||"نامشخص"),esc(x.title)]))}
+   ${D.work.length>120?`<div class="m">${fa(D.work.length-120)} مورد دیگر در این ماه ثبت شده است.</div>`:""}</div>`:""}
+
+  ${D.issue.length?`<div class="card"><h3>عیب‌های اعلام‌شده که انجام نشده (${fa(D.issue.length)})</h3>
+   <div class="note">اعلام اوپراتور هنوز درخواست تعمیر نیست؛ ثبت رسمی در آلکا کار شماست. اینها باید تعیین تکلیف شوند.</div>
+   ${tbl(["تاریخ","شیفت","دستگاه","اوپراتور","شرح عیب"],D.issue.map(x=>[jal(x.date),esc(x.shift||"—"),x.machineId?esc(mName(x.machineId)):"نامشخص",esc(cName(x.by)||"نامشخص"),esc(x.title)]))}</div>`:""}
+
+  ${D.faults.length?`<div class="card"><h3>خرابی‌های بچینگ (${fa(D.faults.length)})</h3>
+   ${tbl(["تاریخ","دستگاه","شرح","علت","خواب (ساعت)","وضعیت","آلکا"],D.faults.map(x=>[jal(x.date),x.machineId?esc(mName(x.machineId)):"—",esc(x.title||"—"),esc(x.cause||"—"),x.downH?f1(x.downH):"—",x.status==="fixed"?"رفع شد":`<span style="color:var(--bad)">باز</span>`,esc(x.alka||"—")]))}
+   ${D.downH?`<div class="m">جمع خواب خرابی بچینگ در این ماه: ${f1(D.downH)} ساعت</div>`:""}</div>`:""}
+
+  ${D.cause.length?`<div class="card"><h3>توقف و خواب به تفکیک علت</h3>
+   ${tbl(["علت","دقیقه","ساعت","سهم"],D.cause.map(([k,v])=>[esc(k),fa(Math.round(v)),f1(v/60),fa(Math.round(v/(D.stopMin||1)*100))+"٪"]))}
+   ${chart("bar",D.cause.slice(0,8).map(x=>String(x[0]).slice(0,14)),D.cause.slice(0,8).map(x=>Math.round(x[1])),"#c0392b")}
+   <div class="m">نمودار: دقیقه توقف هر علت. «خواب خرابی» از پرونده‌ی خرابی می‌آید و با رکورد توقف دوبار شمرده نمی‌شود.</div></div>`:""}
+
+  ${D.retVol>0?`<div class="card"><h3>بتن برگشتی</h3>
+   ${tbl(["تاریخ","حجم (م³)","علت","توضیح"],D.ret.map(x=>[jal(x.date),f1(x.volume),esc(x.cause||"—"),esc(x.note||"—")]))}
+   <div class="m">جمع برگشتی ماه: ${f1(D.retVol)} م³ — ${f1(D.retVol*M3_TON)} تن</div></div>`:""}
+
+  ${D.sms.length?`<div class="card"><h3>پیامک‌های دریافتی بچینگ (${fa(D.sms.length)})</h3>
+   <div class="note">متن خام همان‌طور که رسیده. ستون وضعیت نشان می‌دهد پیام به رکورد تبدیل شده یا در صف تأیید مانده است.</div>
+   ${tbl(["تاریخ","ساعت","فرستنده","وضعیت","متن پیام"],D.sms.map(x=>[jal(x.date),esc(x.time||"—"),esc(x.driver||x.phone||"ناشناس"),
+     x.status==="done"?"ثبت شد":x.status==="new"?`<span style="color:var(--warn)">ثبت نشده</span>`:esc(x.status||"—"),
+     `<div style="white-space:pre-wrap">${esc(String(x.body||"").slice(0,700))}</div>`]))}</div>`
+   :'<div class="card"><h3>پیامک‌های دریافتی بچینگ</h3><div class="empty">در این ماه پیامکی از اوپراتورهای بچینگ ثبت نشده است.</div></div>'}
+
+  ${ai?`<div class="card"><h3>✨ خلاصه‌ی مدیریتی</h3><div class="note" style="white-space:pre-wrap">${esc(ai)}</div></div>`:""}`; }
+
+function vBatchFull(){ const ym=bfYM(), D=bfData(ym), has=new Set(S.msum.map(x=>x.ym));
+  return `<div class="card"><h3>ماه گزارش</h3>
+   <div class="chips">${bfMonths(14).map(y=>`<button class="chip ${y===ym?"on":""}" data-bfym="${esc(y)}">${ymLabel(y)}${has.has(y)?" •":""}</button>`).join("")}</div>
+   <div class="row" style="margin-top:8px"><button class="primary" id="bfOut">خروجی HTML گزارش</button>${LS.get("cfg",{}).url?`<button class="ghost" id="bfAi">✨ خلاصه‌ی مدیریتی با دستیار</button>`:""}</div>
+   <div class="note">نقطه‌ی کنار نام ماه یعنی برای آن ماه فرم ماهانه‌ی دستی ثبت شده است.</div></div>
+   ${bfBody(D,LS.get("bfAi_"+ym,""))}`; }
+
+async function bfShare(){ const ym=bfYM(), D=bfData(ym);
+  const html=`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>گزارش جامع بچینگ ${ymLabel(ym)}</title>
+<style>:root{--surface:#fff;--surface2:#eef2f6;--line:#d9e0e8;--text:#17202b;--muted:#5d6b7c;--ok:#128a4e;--warn:#c27c0e;--bad:#c0392b;--brand:#1f6feb;--accent:#6d4aff}
+*{box-sizing:border-box}body{margin:0;padding:14px;background:#f4f6f9;color:var(--text);font-family:Vazirmatn,Tahoma,sans-serif;font-size:13px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;break-inside:avoid}
+.card h3{margin:0 0 8px;font-size:15px}.note,.m{color:var(--muted);font-size:12px;margin:4px 0}.empty{color:var(--muted);font-size:12px}
+.kpis{display:flex;flex-wrap:wrap;gap:8px}.kpi{background:var(--surface2);border-radius:10px;padding:8px 10px;min-width:110px}
+.kpi .n{font-size:17px;font-weight:700}.kpi .l{font-size:11px;color:var(--muted)}
+.item{border-top:1px solid var(--line);padding:6px 0}.item .t{font-weight:600}
+.scrollx{overflow-x:auto}table{width:100%;border-collapse:collapse;margin:6px 0;font-size:12px}
+th,td{border:1px solid var(--line);padding:5px 6px;text-align:right;vertical-align:top}th{background:var(--surface2)}
+svg{max-width:100%;height:auto}@media print{body{background:#fff}}</style></head><body>
+<h2 style="margin:0 0 10px">گزارش جامع بچینگ — ${ymLabel(ym)}</h2>${bfBody(D,LS.get("bfAi_"+ym,""))}</body></html>`;
+  await saveShare(`گزارش-جامع-بچینگ-${toEn(ym).replace(/\//g,"-")}.html`,new TextEncoder().encode(html),"text/html"); }
+
+async function bfAsk(){ const ym=bfYM(), D=bfData(ym), b=document.getElementById("bfAi");
+  if(b){ b.disabled=true; b.textContent="در حال تحلیل…"; }
+  const facts={ماه:ymLabel(ym),منبع:BF_SRC[D.src],
+    تولید_م3:+(D.pro.ok?sumBy(D.pro.rows,x=>x.vol):sumBy(D.rows,x=>x.vol)).toFixed(1),
+    تقسیم_نسبتی_مغایرت:D.pro.ok?{مغایرت_م3:D.un.vol,تخصیص:D.pro.rows.map(x=>[x.name,+(x.add.vol||0).toFixed(1)])}:"ندارد",
+    دستگاه:(D.pro.ok?D.pro.rows:D.rows).map(x=>({دستگاه:x.name,ثبت_شده:x.raw?+x.raw.vol.toFixed(1):+x.vol.toFixed(1),جمع:+x.vol.toFixed(1)})),
+    اوپراتور:D.ops.map(o=>({نام:o.name,م3:+o.vol.toFixed(1),شیفت:o.shifts})),
+    توقف_دقیقه:Math.round(D.stopMin),علل:D.cause.slice(0,8).map(c=>[c[0],Math.round(c[1])]),
+    خرابی:D.faults.map(x=>[mName(x.machineId),x.title,x.downH||0,x.status==="fixed"?"رفع":"باز"]),
+    کار_اوپراتور:D.wcat,عیب_انجام_نشده:D.issue.map(x=>x.title).slice(0,20),
+    پیامک:D.sms.length,در_صف:D.queued,برگشتی_م3:+D.retVol.toFixed(1),هشدار:D.warn.map(x=>String(x).replace(/<[^>]+>/g,""))};
+  try{ const t=await tdAsk(`${ROLE}\nاز داده‌های بچینگ یک ماه زیر، یک خلاصه‌ی مدیریتی ۸ تا ۱۲ خطی برای مدیر کارخانه بنویس: وضعیت تولید، تعادل بار بین سه دستگاه، توقفات و علل اصلی، کار و تعمیری که خود اوپراتورها کرده‌اند، عیب‌های تعیین‌تکلیف‌نشده، و ۳ اقدام پیشنهادی مشخص. هیچ عددی نساز؛ فقط از همین داده‌ها. اگر جایی داده ناکافی است همان را بنویس.\n${JSON.stringify(facts)}`);
+    LS.set("bfAi_"+ym,t.trim()); render(); }
+  catch(e){ alert("دستیار: "+e.message); if(b){ b.disabled=false; b.textContent="✨ خلاصه‌ی مدیریتی با دستیار"; } } }
+
+function vRep(){const sub={mgmt:vMgmt,bfull:vBatchFull,viz:vViz,out:vOut,edit:vEdit,sum:vRepSum,month:vMonth,dump:vDumpRep,cmp:vCmp,kpi:vKpi,rel:vRel,exp:vExp,exc:vExc,recon:vRecon,ops:vOps,pump:vPump,parts:vParts,ret:vRet,tire:vTireRep}[rsub]||vRepSum;
   return `<div class="chips" style="margin:0 0 12px">${RSUBS.map(([k,n])=>`<button class="chip ${k===rsub?"on":""}" data-rsub="${k}">${n}</button>`).join("")}</div>${sub()}`;}
 function vCmp(){const cur=monthRange(0), pv=monthRange(-1), t=todayISO(), el=days(t,cur.from)+1;
   const pTo=cmpSame?(addDays(pv.from,el-1)<pv.to?addDays(pv.from,el-1):pv.to):pv.to;
@@ -7047,6 +7391,15 @@ function vSet(){
      <button class="ghost" id="startToday">امروز</button>${st0?`<button class="ghost" id="clearStart">برداشتن مبدأ</button>`:""}</div>
     ${st0?`<div class="note" style="margin-top:6px">مبدأ فعلی: <b>${jal(st0)}</b>${st0>todayISO()?" (هنوز نرسیده)":""} • ${fa(Math.max(0,Math.round((new Date(todayISO())-new Date(st0))/864e5)))} روز از آن گذشته.</div>`:""}
   </div>
+  <div class="card"><h3>تقسیم نسبتی مغایرت بچینگ</h3>
+    <div class="note">وقتی دستگاهِ یک تولید خوانده نشده باشد یا جمع ردیف‌های ماه با تولید کل نخواند،
+      این مقدار با همان نسبتِ سهم تولید بین دستگاه‌های بچینگ تقسیم می‌شود. عدد خام
+      هیچ‌وقت پاک نمی‌شود و در گزارش در ستون جدا می‌ماند، پس هر عدد تخصیصی قابل بررسی است.</div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="proOn" type="checkbox" style="width:auto" ${proOn()?"checked":""}> تقسیم نسبتی روشن باشد</label>
+    <div class="note" style="margin-top:8px">کدام عددها تقسیم شوند:</div>
+    ${PRO_ALL.map(([k,n])=>`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-prof="${k}" style="width:auto" ${proFields().includes(k)?"checked":""}> ${n}</label>`).join("")}
+    <div class="note" style="margin-top:6px">توصیه: دقیقه توقف و تعمیرات را تقسیم نکن؛ توقف رویداد واقعی یک دستگاه مشخص است و
+      پخش‌کردنش آمار خرابی و شاخص MTBF را بی‌معنا می‌کند.</div></div>
   <div class="card"><h3>داده نمونه</h3>
     <div class="note">برای دیدن ظاهر صفحه‌ها و نمودارها وقتی برنامه تازه است. هر رکورد نمونه علامت‌دار است،
       بالای صفحه‌ها هشدار نشان داده می‌شود و با یک دکمه کامل پاک می‌شود. روی داده واقعی اثری ندارد.</div>
@@ -7525,6 +7878,9 @@ document.addEventListener("click",async e=>{
   if(b.id==="startToday"){ LS.set("startISO",todayISO()); render(); return; }
   if(b.id==="clearStart"){ if(confirm("مبدأ برداشته شود؟ بعد از آن همه‌ی روزها در جاافتادگی حساب می‌شوند.")){ LS.set("startISO",""); render(); } return; }
   if(b.dataset.monym){ LS.set("monYM",b.dataset.monym); render(); return; }
+  if(b.dataset.bfym){ LS.set("bfYM",b.dataset.bfym); render(); return; }
+  if(b.id==="bfOut"){ await bfShare(); return; }
+  if(b.id==="bfAi"){ await bfAsk(); return; }
   if(b.id==="monAi"){ if(!AI_ON()) return alert("اول در تب تنظیمات آدرس سرور دستیار و رمز اپ را وارد کن.");
     const ym=LS.get("monYM","")||monYMs()[0]||lastYM(), D=monData(ym);
     b.disabled=true; b.textContent="در حال تحلیل…";
@@ -7778,6 +8134,9 @@ document.addEventListener("change",async e=>{const el=e.target;
   if(el&&el.dataset&&el.dataset.idst){ const i=S.ideas.find(x=>x.id===el.dataset.idst); if(i) await save("ideas",Object.assign({},i,{status:el.value,statusDate:todayISO()})); }
   if(el&&el.id==="autoBk") LS.set("autoBk",el.checked);
   if(el&&el.id==="smsAi") LS.set("smsAi",el.checked);
+  if(el&&el.id==="proOn"){ LS.set("proRata",el.checked); render(); return; }
+  if(el&&el.dataset&&el.dataset.prof){ const k=el.dataset.prof, L=new Set(proFields());
+    el.checked?L.add(k):L.delete(k); LS.set("proFields",PRO_ALL.map(z=>z[0]).filter(z=>L.has(z))); render(); return; }
   if(el&&el.dataset&&el.dataset.avst){ await availSet(el.dataset.avst,el.value); return; }
   if(el&&el.id==="smsNotify"){ LS.set("smsNotify",el.checked); pushWatch(); }
   if(el&&el.id==="smsAuto") LS.set("smsAuto",el.checked);
@@ -12324,8 +12683,22 @@ render(); load();
         const g = (pm[k] = pm[k] || { plant: k, m3: 0, tons: 0, shifts: 0, stopMin: 0, loads: 0 });
         g.m3 += x.m3; g.tons += x.tons; g.loads += x.loads; g.stopMin += x.stopMin; if (x.m3 > 0) g.shifts++;
       }
-      R.batchPlants = Object.values(pm).map(g => ({
+      /* سبد «نامشخص» با نسبت سهم تولید بین دستگاه‌های شناخته‌شده
+         تقسیم می‌شود. عدد خام در `raw` می‌ماند تا در گزارش دیده شود. */
+      const unK = "نامشخص";
+      const unG = pm[unK] || null; if (unG) delete pm[unK];
+      const kmap = { vol: "m3", tons: "tons", loads: "loads", stopMin: "stopMin" };
+      const pkeys = (typeof proFields === "function" ? proFields() : ["vol", "tons", "loads"]).map(k => kmap[k]).filter(Boolean);
+      const pex = unG ? { m3: unG.m3, tons: unG.tons, loads: unG.loads, stopMin: unG.stopMin, n: 0 } : {};
+      if (unG) pex.n = B.filter(x => !x.plant || x.plant === unK).length;
+      const prM = (typeof proRata === "function" && unG)
+        ? proRata(Object.values(pm), pex, pkeys, "m3")
+        : { rows: Object.values(pm).map(g => Object.assign({}, g, { raw: Object.assign({}, g), add: {} })), ok: false, reason: unG ? "none" : "none", extra: pex, keys: pkeys };
+      R.batchUnasg = unG ? { plant: unK, m3: r1(unG.m3), tons: r1(unG.tons), loads: Math.round(unG.loads), stopH: r1(unG.stopMin / 60), n: pex.n } : null;
+      R.batchPro = { ok: !!prM.ok, reason: prM.reason, keys: pkeys, m3: unG ? r1(unG.m3) : 0, n: pex.n || 0 };
+      R.batchPlants = prM.rows.map(g => ({
         plant: g.plant, m3: r1(g.m3), tons: r1(g.tons), shifts: g.shifts, loads: Math.round(g.loads),
+        m3Raw: r1((g.raw || g).m3 || 0), m3Add: r1((g.add || {}).m3 || 0),
         stopH: r1(g.stopMin / 60), m3PerShift: g.shifts ? r2(g.m3 / g.shifts) : null,
         share: R.batchTotals.m3 ? r1(g.m3 / R.batchTotals.m3 * 100) : null
       })).sort((a, b2) => b2.m3 - a.m3);
@@ -12738,8 +13111,17 @@ render(); load();
 
     if (R.batchPlants && R.batchPlants.length) out += `<div class="card"><h3>بار دستگاه‌های بچینگ</h3>
       ${hbar(R.batchPlants.map(p => ({ k: p.plant, v: p.share || 0, lab: fa(p.m3) + " م³", c: "#0f766e" })))}
-      ${table(["دستگاه", "متراژ", "تناژ", "شیفت", "متراژ/شیفت", "بارگیری", "توقف (ساعت)", "سهم٪"],
-        R.batchPlants.map(p => [p.plant, n1(p.m3), n1(p.tons), n1(p.shifts), n1(p.m3PerShift), n1(p.loads), n1(p.stopH), n1(p.share)]))}
+      ${R.batchPro && R.batchPro.ok
+        ? table(["دستگاه", "متراژ ثبت‌شده", "متراژ تخصیصی", "متراژ جمع", "تناژ", "شیفت", "متراژ/شیفت", "بارگیری", "توقف (ساعت)", "سهم٪"],
+            R.batchPlants.map(p => [p.plant, n1(p.m3Raw), p.m3Add ? "+" + n1(p.m3Add) : "—", n1(p.m3), n1(p.tons), n1(p.shifts), n1(p.m3PerShift), n1(p.loads), n1(p.stopH), n1(p.share)]))
+        : table(["دستگاه", "متراژ", "تناژ", "شیفت", "متراژ/شیفت", "بارگیری", "توقف (ساعت)", "سهم٪"],
+            R.batchPlants.map(p => [p.plant, n1(p.m3), n1(p.tons), n1(p.shifts), n1(p.m3PerShift), n1(p.loads), n1(p.stopH), n1(p.share)])
+              .concat(R.batchUnasg ? [["دستگاه نامشخص", n1(R.batchUnasg.m3), n1(R.batchUnasg.tons), "—", "—", n1(R.batchUnasg.loads), n1(R.batchUnasg.stopH), "—"]] : []))}
+      ${R.batchPro && R.batchPro.ok
+        ? `<div class="note">${n1(R.batchPro.m3)} مترمکعب تولیدِ بی‌دستگاه (${fa(R.batchPro.n)} رکورد) با همان نسبتِ سهم تولید بین دستگاه‌ها تقسیم شد. ستون «ثبت‌شده» عدد خام است.</div>`
+        : (R.batchUnasg && R.batchPro && R.batchPro.reason === "nobase"
+            ? `<div class="note">${n1(R.batchUnasg.m3)} مترمکعب بی‌دستگاه مانده و هیچ دستگاهی تولید شناخته‌شده ندارد؛ نسبتی برای تقسیم نیست و عددی ساخته نشد.</div>`
+            : (R.batchUnasg ? `<div class="note">تقسیم نسبتی خاموش است؛ ${n1(R.batchUnasg.m3)} مترمکعب جدا نشان داده شده است.</div>` : ""))}
       <div class="note">توزیع نابرابر بار بین دستگاه‌ها هم در فرسودگی اثر دارد هم در برنامه‌ی سرویس دوره‌ای.</div></div>`;
 
     if (R.batchOps && R.batchOps.length) {
