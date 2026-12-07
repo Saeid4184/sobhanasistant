@@ -725,13 +725,27 @@ function modOn(t){ if(!MODOFF[t]) return true; const m=LS.get("mods",null);
 const TAB_DOM={batch:"prod",mat:"prod",look:"fleet",fleet:"fleet",wash:"fleet"};
 const tabDom=t=>TAB_DOM[t]||"";
 let CUR_DOM=null;
+/* ===== واحدهای مجاز هر نقش (مرحله ۷) =====
+   از روی بخش‌های مجاز نقش ساخته می‌شود، پس نقش تازه هم خودبه‌خود درست
+   می‌افتد: اوپراتور بچینگ فقط واحد تولید، راننده و سرشوفر فقط واحد حمل،
+   و نقش‌های مدیریتی هر دو. */
+function roleDoms(){
+  if(typeof ME==="undefined"||!ME) return DOM_K.slice();
+  const a=RLU().secs;
+  if(a==="*") return DOM_K.slice();
+  const out=[...new Set((a||[]).map(domBySec).filter(Boolean))];
+  return out.length?out:DOM_K.slice(); }
+const domAllowed=d=>roleDoms().indexOf(d)>=0;
 function curDom(){
-  if(CUR_DOM) return CUR_DOM;
+  const al=roleDoms();
+  if(CUR_DOM&&al.indexOf(CUR_DOM)>=0) return CUR_DOM;
   const v=LS.get("curDom","");
-  CUR_DOM=(v==="prod"||v==="fleet")?v:"fleet";
+  CUR_DOM=(al.indexOf(v)>=0)?v:al[0];
   return CUR_DOM; }
 function setDom(d,go){
   if(d!=="prod"&&d!=="fleet") return;
+  /* نقشی که به این واحد دسترسی ندارد نمی‌تواند به آن برود. */
+  if(!domAllowed(d)){ try{ tdToast("این واحد در دسترسی شما نیست."); }catch(e){} return; }
   if(CUR_DOM===d&&LS.get("curDom","")===d) return;
   CUR_DOM=d; LS.set("curDom",d);
   selM=null; selBM=null;
@@ -740,7 +754,14 @@ function setDom(d,go){
 /* تبی که به واحد دیگر تعلق دارد در منوی این واحد دیده نمی‌شود. */
 const inCurDom=t=>{ const d=tabDom(t); return !d||d===curDom(); };
 function domBarHtml(){
-  return DOM_K.map(d=>`<button data-dom="${d}" aria-pressed="${curDom()===d}"
+  const al=roleDoms();
+  /* کاربری که فقط به یک واحد دسترسی دارد، دکمه‌ی واحد دیگر را نمی‌بیند؛
+     به‌جای کلید، نام واحد خودش نوشته می‌شود تا بداند کجا ایستاده. */
+  if(al.length<2){ const d=al[0];
+    return `<button data-dom="${d}" aria-pressed="true" disabled
+      style="background:${domC(d)};opacity:.95">${domShort(d)}
+      <span class="dm">${esc(domName(d))}</span></button>`; }
+  return al.map(d=>`<button data-dom="${d}" aria-pressed="${curDom()===d}"
     style="${curDom()===d?`background:${domC(d)}`:""}">${domShort(d)}
     <span class="dm">${d==="prod"?"بچینگ و بارگیری":"ماشین‌آلات و حمل"}</span></button>`).join(""); }
 const mTabs=m=>m[3].filter(([k])=>canTab(k)&&inCurDom(k));
@@ -1389,11 +1410,15 @@ function chart(type,labels,values,color){
 let SCOPING=0;
 function scoped(fn){
   const R=RLU(), a=R.secs;
-  if(!ME||(a==="*"&&!ownR())) return fn();
+  const AL=roleDoms(), domLimited=!!ME&&AL.length<2;
+  if(!ME||(a==="*"&&!ownR()&&!domLimited)) return fn();
   const ids={}; S.machines.forEach(m=>{ if(a==="*"||a.indexOf(secByType(m.type))>=0) ids[m.id]=1; });
   const known={}; S.machines.forEach(m=>known[m.id]=1);
   const my=ownR()?myMachs():null, cid=(ME&&ME.cid)||"";
   const okRec=r=>{ if(!r||typeof r!=="object") return true;
+    /* مرز واحد پیش از هر فیلتر دیگری: رکوردی که مهر واحد دارد و آن واحد
+       در دسترسی این نقش نیست، اصلاً دیده نمی‌شود. */
+    if(domLimited&&r.dom&&r.dom!=="?"&&r.dom!=="dual"&&AL.indexOf(r.dom)<0) return false;
     const mid=r.machineId||r.pumpId||r.tractorId||"";
     if(my){                                  /* فقط داده‌ی خودش */
       if(r.by) return r.by===meId();
@@ -1407,7 +1432,9 @@ function scoped(fn){
   const SKIPC={contacts:1,users:1,ulog:1,check:1,rem:1,norms:1};
   for(const c of COLS){ keep[c]=S[c];
     if(SKIPC[c]) continue;
-    S[c]= c==="machines" ? S.machines.filter(m=>my?my.indexOf(m.id)>=0:!!ids[m.id]) : S[c].filter(okRec); }
+    S[c]= c==="machines"
+      ? S.machines.filter(m=>(my?my.indexOf(m.id)>=0:!!ids[m.id])&&(!domLimited||AL.indexOf(domByType(m.type))>=0))
+      : S[c].filter(okRec); }
   SCOPING++;
   try{ return fn(); } finally{ SCOPING--; for(const c of COLS) S[c]=keep[c]; } }
 
