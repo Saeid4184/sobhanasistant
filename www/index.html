@@ -635,6 +635,10 @@ function domStamp(col,obj){
 /* فیلتر واحد. رکورد dual و رکورد بی‌واحد هرگز در آمار یک واحد جمع
    نمی‌شوند، مگر صریحاً خواسته شود. */
 const inDom=(r,d)=>!!r&&r.dom===d;
+/* ماشین‌آلات و خرابی‌های واحد جاری — پایه‌ی همه‌ی نماهای مشترک. */
+const domMach=()=>domOnly(S.machines,curDom());
+const domFaults=()=>{ const CD=curDom(), MD=new Set(domMach().map(m=>m.id));
+  return S.faults.filter(f=>(f.dom&&f.dom!=="?")?f.dom===CD:MD.has(f.machineId)); };
 const domOnly=(arr,d)=>(arr||[]).filter(r=>r&&r.dom===d);
 const domCount=(arr,d)=>domOnly(arr,d).length;
 /* رنگ هر تب */
@@ -1724,9 +1728,9 @@ let selM=null;
 const DOCS=[["insDue","بیمه"],["inspDue","معاینه فنی"],["licDue","گواهی‌نامه راننده"],["shadeDue","مجوز سایه"]];
 /* ===== نظارت: عملکرد روزانه‌ی تفکیک‌شده‌ی رانندگان ===== */
 function watchDrivers(day){
-  const t=todayISO(), M=S.machines.filter(m=>m.status!=="غیرفعال"&&!m.offStat);
+  const t=todayISO(), M=domMach().filter(m=>m.status!=="غیرفعال"&&!m.offStat);
   const groups=SEC_K.map(k=>({k,s:SECS[k],ms:M.filter(m=>secByType(m.type)===k)})).filter(g=>g.ms.length);
-  const sup=S.machines.filter(m=>m.offStat);
+  const sup=domMach().filter(m=>m.offStat);
   if(sup.length) groups.push({k:"sup",s:{name:"تدارکات کارخانه",c:"#475569"},ms:sup});
   const row=m=>{
     const nT=S.trips.filter(x=>x.machineId===m.id&&x.date===day).length, nrm=normOf(m);
@@ -2331,7 +2335,7 @@ function sfModal(mid,day){
    <div class="row" style="margin-top:9px"><button class="primary" data-sfsave="${mid}|${day}">ذخیره</button><button class="ghost" data-jdclose="1">انصراف</button></div>`);}
 function vFleet(){
   const t=todayISO(), day=fleetDay||t;
-  const ms=[...S.machines].sort((a,b)=>mState(a)[2]-mState(b)[2]);
+  const ms=[...domMach()].sort((a,b)=>mState(a)[2]-mState(b)[2]);
   const cnt={}; ms.forEach(m=>{const k=mState(m)[0]; cnt[k]=(cnt[k]||0)+1;});
   const trips=S.trips.filter(x=>x.date===day).sort((a,b)=>(b.tDepart||"").localeCompare(a.tDepart||""));
   const cyc=trips.map(tripCycle).filter(x=>x>0), vol=trips.reduce((a,x)=>a+(+x.volume||0),0);
@@ -2354,7 +2358,8 @@ function vFleet(){
   </div>
   ${sfCard(day)}
   <div class="card"><h3>سرویس‌های ${day===t?"امروز":jal(day)}</h3>
-   ${dayMismatch(day).map(x=>`<div class="note" style="color:var(--bad);font-weight:700;margin-bottom:6px">مغایرت: ${x}</div>`).join("")}
+   ${/* مقایسه‌ی تولید با حمل اینجا نمی‌آید: مقایسه‌ی بین دو واحد است و
+        جایش کارت «مقایسه بین واحدها» در استثنا و جاافتادگی است. */""}
    <div style="max-width:220px">${jdate("tripDay",day)}</div>
    <div class="kpis" style="margin-top:10px">
     <div class="kpi"><div class="n">${fa(trips.length)}</div><div class="l">سرویس</div></div>
@@ -2552,9 +2557,11 @@ async function noteTo(kind,text,from){const tt=String(text||"").trim(); if(!tt) 
 /* کارواش: امتیاز ظاهری و نوبت‌دهی */
 const WEEK=["یکشنبه","دوشنبه","سه‌شنبه","چهارشنبه","پنجشنبه","جمعه","شنبه"];
 function lastLook(mid){return S.looks.filter(x=>x.machineId===mid).sort((a,b)=>b.date.localeCompare(a.date))[0];}
-const stars=n=>"★".repeat(n)+"☆".repeat(5-n);
+/* نمره‌ی بیرون از بازه‌ی ۰ تا ۵ (مثلاً رکورد قدیمی با نمره ۸) نباید
+   صفحه را بیندازد: repeat با عدد منفی خطا می‌دهد. */
+const stars=n=>{ const k=Math.max(0,Math.min(5,Math.round(+n||0))); return "★".repeat(k)+"☆".repeat(5-k); };
 function washExtra(){const R_=LS.get("washRot",{iv:7,cap:2,fri:true}), t=todayISO();
-  const ms=S.machines.filter(m=>m.status!=="غیرفعال"), rated=ms.map(m=>({m,l:lastLook(m.id)})), sc=rated.filter(x=>x.l).map(x=>x.l.score);
+  const ms=domMach().filter(m=>m.status!=="غیرفعال"), rated=ms.map(m=>({m,l:lastLook(m.id)})), sc=rated.filter(x=>x.l).map(x=>x.l.score);
   const next=[...Array(14)].map((_,i)=>addDays(t,i)).map(d=>({d,ts:S.tasks.filter(x=>x.kind==="wash"&&x.status!=="done"&&x.due===d)})).filter(x=>x.ts.length);
   const ds=[...new Set(S.looks.map(x=>x.date))].sort().slice(-20);
   return `<div class="card"><h3>امتیاز ظاهری ناوگان</h3>
@@ -3254,10 +3261,14 @@ function vMissing(){ const C=S.contacts.filter(c=>c.expect==="daily"&&c.active!=
     <div class="m">آخرین پیام: ${(()=>{const l=[...S.sms].filter(x=>x.contactId===c.id).sort((a,b)=>b.ts-a.ts)[0]; return l?jal(l.date):"سابقه‌ای نیست";})()}</div>
     <div class="row" style="margin-top:5px">${(c.phone||"").length>5?`<a class="ghost" style="padding:7px 12px;border-radius:9px;text-decoration:none" href="sms:${esc(c.phone)}">پیام یادآوری</a>`:""}
      <button class="ghost" data-mtask="${c.id}">ثبت پیگیری</button></div></div>`).join("")}</div>`; }
-function vLex(){ const L=S.lex.filter(r=>r.scope==="sms"), on=L.filter(r=>!r.off);
+function vLex(){
+  /* الگوی آموخته به فرستنده‌اش تعلق دارد، پس به واحد همان نفر. الگوی
+     بدون فرستنده‌ی شناخته‌شده در هر دو واحد دیده می‌شود. */
+  const LXD=curDom(), lexOk=r=>{ const d=domOfCon(r.who)||domOfPhone(r.who); return !d||d===LXD; };
+  const L=S.lex.filter(r=>r.scope==="sms"&&lexOk(r)), on=L.filter(r=>!r.off);
   const grp={}; for(const r of L) (grp[r.who]=grp[r.who]||[]).push(r);
   const who=Object.keys(grp).sort((a,b)=>grp[b].length-grp[a].length);
-  const C=S.contacts.filter(c=>c.active!==false);
+  const C=S.contacts.filter(c=>c.active!==false&&(!domOfCon(c.id)||domOfCon(c.id)===LXD));
   return `<div class="card" data-cfg="1"><h3>حافظه‌ی آموخته‌ی اپ${L.length?`<span class="tag ok">${fa(on.length)} الگو</span>`:""}</h3>
    <label style="display:flex;gap:8px;align-items:center"><input id="lexOn" type="checkbox" style="width:auto" ${LS.get("lexOn",true)?"checked":""}> یاد گرفتن از تأییدها و اصلاح‌های من</label>
    <div class="note" style="margin-top:6px">هر بار یک قطعه را خودت ثبت یا اصلاح کنی، اپ واژه‌های متمایز آن را به نام همان فرستنده نگه می‌دارد و دفعه‌ی بعد بدون اینترنت هم همان را تشخیص می‌دهد. الگویی که بیشتر از تعداد تأییدش «لغو ثبت» بخورد خودکار خاموش می‌شود.</div>
@@ -3409,8 +3420,11 @@ function vRecheck(){ let L=[]; try{ L=batchRecheck(); }catch(e){ return ""; } if
     ${why.map(w=>`<div class="m">• ${esc(w)}</div>`).join("")}
     <div class="row" style="margin-top:6px"><button class="ghost" data-segrev="${esc(String(x.id))}">لغو ثبت و بازخوانی</button></div></div>`).join("")}
    ${L.length>30?`<div class="m">${fa(L.length-30)} مورد دیگر هم هست؛ بعد از رسیدگی به این‌ها نشان داده می‌شوند.</div>`:""}</div>`; }
-function vCases(){ const O=S.cases.filter(c=>c.state!=="closed").sort((a,b)=>a.openedAt-b.openedAt),
-  C=S.cases.filter(c=>c.state==="closed").sort((a,b)=>b.closedAt-a.closedAt).slice(0,5);
+function vCases(){
+  /* پرونده‌ی توقف به دستگاهش تعلق دارد، پس به واحد همان دستگاه. */
+  const CSD=new Set(domMach().map(m=>m.id)), inCS=c=>c&&(c.dom?c.dom===curDom():CSD.has(c.subject));
+  const O=S.cases.filter(c=>c.state!=="closed"&&inCS(c)).sort((a,b)=>a.openedAt-b.openedAt),
+  C=S.cases.filter(c=>c.state==="closed"&&inCS(c)).sort((a,b)=>b.closedAt-a.closedAt).slice(0,5);
   if(!O.length&&!C.length) return "";
   const one=(c,open)=>{ const mn=caseMin(c), long=open&&mn>=1440;
     return `<div class="item" style="${secBar(secOf(c.subject))}"><div class="t">${secTag(secOf(c.subject))}${esc(mName(c.subject))}<span class="tag ${open?(long?"due":"soon"):"ok"}">${open?"باز":"بسته"}</span>${long?'<span class="tag due">بیش از ۲۴ ساعت</span>':""}${c.alka?`<span class="tag">آلکا ${esc(c.alka)}</span>`:""}</div>
@@ -3687,15 +3701,19 @@ function smsAgg(f,t){const R_=S.sms.filter(x=>inR(x.date,f,t)&&x.status!=="archi
 function vSms(){const P=SMSP(), t=todayISO(), a=smsAgg(addDays(t,-29),t), tot=sumBy(a.cause,x=>x[1]), mx=a.cause.length?a.cause[0][1]:1;
   /* پیامی که ثبت یا بایگانی شد از فهرست کار بیرون می‌رود تا دوباره ثبت نشود
      و در شمارش‌ها دو بار نیاید؛ برای مرور، دو دسته‌ی جدا دارد. */
-  const list=[...S.sms].sort((x,y)=>y.ts-x.ts).filter(x=>
+  /* پیامک واحد دیگر در این فهرست نمی‌آید. پیامکی که فرستنده‌اش شناخته
+     نشده واحد ندارد و عمداً در هر دو واحد دیده می‌شود تا از قلم نیفتد. */
+  const CDS=curDom();
+  const list=[...S.sms].filter(x=>{const d=smsDom(x); return !d||d===CDS;}).sort((x,y)=>y.ts-x.ts).filter(x=>
       smsF==="all"?true:smsF==="new"?x.status==="new":smsF==="done"?x.status==="done":smsF==="arch"?x.status==="archived"
       :(x.type===smsF&&x.status==="new")).slice(0,60);
-  const nNew=S.sms.filter(x=>x.status==="new").length, nDone=S.sms.filter(x=>x.status==="done").length,
-        nArch=S.sms.filter(x=>x.status==="archived").length, last=LS.get("smsLast",0);
+  const SMD=S.sms.filter(x=>{const d=smsDom(x); return !d||d===CDS;});
+  const nNew=SMD.filter(x=>x.status==="new").length, nDone=SMD.filter(x=>x.status==="done").length,
+        nArch=SMD.filter(x=>x.status==="archived").length, last=LS.get("smsLast",0);
   return `${!P?'<div class="card"><div class="note">خواندن خودکار پیامک فقط در نسخه نصبی اندروید کار می‌کند. اینجا می‌توانی متن پیامک را دستی وارد کنی.</div></div>':""}
   <div class="kpis"><div class="kpi"><div class="n" style="color:${nNew?"var(--due)":"var(--ok)"}">${fa(nNew)}</div><div class="l">بررسی‌نشده</div></div>
    <div class="kpi"><div class="n">${fa(a.R.length)}</div><div class="l">پیام ۳۰ روز</div></div>
-   <div class="kpi"><div class="n" style="color:var(--bad)">${fa(S.faults.filter(x=>inR(x.date,addDays(t,-29),t)).length)}</div><div class="l">خرابی ثبت‌شده</div></div>
+   <div class="kpi"><div class="n" style="color:var(--bad)">${fa(domFaults().filter(x=>inR(x.date,addDays(t,-29),t)).length)}</div><div class="l">خرابی ثبت‌شده</div></div>
    <div class="kpi"><div class="n">${f1(tot/60)}</div><div class="l">ساعت توقف ناوگان</div></div></div>
   <div class="card" data-cfg="1"><h3>دریافت پیامک‌ها</h3>
    <div class="m">آخرین بررسی: ${last?jal(localISO(new Date(last)))+" ساعت "+faNum(new Date(last).toTimeString().slice(0,5)):"هنوز انجام نشده"}</div>
@@ -3727,9 +3745,12 @@ function vSms(){const P=SMSP(), t=todayISO(), a=smsAgg(addDays(t,-29),t), tot=su
    ${a.drivers.map(o=>`<tr><td>${esc(o.d)}</td><td>${fa(o.n)}</td><td>${fa(o.f)}</td><td>${fa(o.st)}</td><td>${fa(o.inc)}</td></tr>`).join("")}</table></div></div>`:""}
   ${a.cause.length?`<div class="card"><h3>علت توقف‌های گزارش‌شده (۳۰ روز)</h3>${a.cause.map(([k,v])=>`<div class="par"><div class="pl">${esc(k)}</div><div class="bar"><i style="width:${Math.round(v/mx*100)}%"></i></div>
    <div class="pv">${fa(v)} دقیقه • ${fa(Math.round(v/tot*100))}٪</div></div>`).join("")}</div>`:""}
-  <div class="card"><h3>پرسنل و شماره‌ها (${fa(S.contacts.length)})${S.contacts.some(c=>!hasPhone(c))?`<span class="tag due">${fa(S.contacts.filter(c=>!hasPhone(c)).length)} بدون شماره</span>`:""}</h3>
+  ${(()=>{const CL=S.contacts.filter(c=>{const d=domOfCon(c.id); return !d||d===CDS;}); return `
+  <div class="card"><h3>پرسنل و شماره‌ها (${fa(CL.length)})${CL.some(c=>!hasPhone(c))?`<span class="tag due">${fa(CL.filter(c=>!hasPhone(c)).length)} بدون شماره</span>`:""}</h3>`;})()}
    ${S.contacts.some(c=>!hasPhone(c))?'<div class="note" style="margin-bottom:6px">پیامک فقط از شماره‌هایی خوانده می‌شود که اینجا ثبت شده باشند. برای هر نفر «ویرایش» را بزن و شماره را وارد کن.</div>':""}
-   ${ROLES.filter(r=>S.contacts.some(c=>roleOf(c)===r)).map(r=>{const G=S.contacts.filter(c=>roleOf(c)===r).sort((a,b)=>hasPhone(a)-hasPhone(b));
+   ${/* پرسنل واحد دیگر در این فهرست نمی‌آیند. سمت مشترک (تعمیرکار و
+        سمت‌های مدیریتی) واحد ندارد و در هر دو واحد دیده می‌شود. */""}
+   ${ROLES.filter(r=>S.contacts.some(c=>roleOf(c)===r&&(!ROLE_DOM[r]||ROLE_DOM[r]===CDS))).map(r=>{const G=S.contacts.filter(c=>roleOf(c)===r&&(!ROLE_DOM[r]||ROLE_DOM[r]===CDS)).sort((a,b)=>hasPhone(a)-hasPhone(b));
      return `<details ${G.length<=12?"open":""} style="margin-top:8px"><summary><b>${r}</b> (${fa(G.length)})</summary>${G.map(c=>`<div class="item"><div class="t">${esc(c.name)}${hasPhone(c)?"":'<span class="tag due">بدون شماره</span>'}${c.active===false?'<span class="tag">غیرفعال</span>':""}</div>${hasPhone(c)?`<div class="m" dir="ltr" style="text-align:right">${esc([c.phone,c.phone2].filter(p=>normPhone(p)).join("  |  "))}</div>`:""}
       <div class="m">${c.machineId?esc(mName(c.machineId)):"بدون دستگاه"}</div><div class="row" style="margin-top:6px"><button class="primary" data-conedit="${c.id}">ویرایش</button><button class="danger" data-condel="${c.id}">حذف</button></div></div>`).join("")}</details>`;}).join("")}
    <details><summary>ورود گروهی شماره‌ها</summary>
@@ -4156,11 +4177,12 @@ async function availSet(key,k){ const [code,d]=String(key).split("|"); const m=S
   const c=m?drvOfMach(m.id):null;
   if(c) await absSet(c.id,d,k==="absent"?"غیبت":k==="leave"?"مرخصی":"",m?m.id:"",k?AV_TXT[k]:"");
   render(); }
-function vAvailToday(T){ const L=availM(); if(!L.length) return "";
+function vAvailToday(T){ const MD=new Set(domMach().map(m=>m.id)), L=availM().filter(m=>MD.has(m.id));
+  if(!L.length) return "";
   const rows=L.map(m=>({m,code:String(m.code||m.name),r:availOf(String(m.code||m.name),T)}));
   const nR=rows.filter(x=>x.r&&x.r.k==="ready").length, nSet=rows.filter(x=>x.r).length;
   const abs=rows.filter(x=>x.r&&(x.r.k==="absent"||x.r.k==="leave"));
-  const openF=S.faults.filter(x=>x.status!=="fixed");
+  const openF=domFaults().filter(x=>x.status!=="fixed");
   return `<div class="card" id="availToday"><h3>آمادگی ماشین‌آلات ${T===todayISO()?"امروز":jal(T)}</h3>
    <div class="m">${fa(nR)} آماده از ${fa(L.length)} دستگاه${nSet<L.length?` • ${fa(L.length-nSet)} دستگاه هنوز علامت نخورده`:""}</div>
    <div class="note" style="margin-top:6px">غیبت فقط از همین فهرست ثبت می‌شود: هر دستگاهی که راننده‌اش نیامده را «غیبت راننده» بزن تا در پرونده‌ی همان راننده بنشیند.</div>
@@ -4271,8 +4293,10 @@ const washPlan=d=>S.tasks.filter(x=>x.kind==="wash"&&x.status!=="done"&&x.due===
 function vWash(){
   const t=todayISO(), C=washCfg(), W=washOf(t), P=washPlan(t), ms=washable();
   const full=W.length>=C.cap;
+  const WMD=new Set(domMach().map(m=>m.id));
   const rows=[...P.map(k=>({task:k,m:S.machines.find(x=>x.id===k.machineId),w:W.find(w=>w.taskId===k.id)})),
-              ...W.filter(w=>!P.some(k=>k.id===w.taskId)).map(w=>({task:null,m:S.machines.find(x=>x.id===w.machineId),w}))];
+              ...W.filter(w=>!P.some(k=>k.id===w.taskId)).map(w=>({task:null,m:S.machines.find(x=>x.id===w.machineId),w}))]
+    .filter(x=>!x.m||WMD.has(x.m.id));
   const over=ms.map(m=>({m,lw:lastWashOf(m.id)})).filter(x=>!x.lw||days(t,x.lw)>C.iv);
   const next=[...Array(14)].map((_,i)=>addDays(t,i)).map(d=>({d,ts:washPlan(d)})).filter(x=>x.ts.length);
   return `<div class="card"><h3>کارواش امروز — ${jal(t)}</h3>
@@ -7440,7 +7464,7 @@ function vOut(){
 function vCrew(){
   /* ادمین دسته‌ی محدود ندارد، پس همه‌ی بخش‌ها را می‌بیند */
   const R=RLU(), secs=Array.isArray(R.secs)&&R.secs.length?R.secs:SEC_K, t=todayISO();
-  const ms=S.machines.filter(m=>secs.indexOf(secByType(m.type))>=0&&m.status!=="غیرفعال");
+  const ms=domMach().filter(m=>secs.indexOf(secByType(m.type))>=0&&m.status!=="غیرفعال");
   const ids=new Set(ms.map(m=>m.id));
   const d=crewDay||addDays(t,-1);
   const SH=S.sheets.filter(x=>x.date===d&&(SK[x.kind]||{}).mine&&(!x.machineId||ids.has(x.machineId)))
@@ -7561,7 +7585,7 @@ function vGears(){
 
 /* ===== تعمیرگاه ===== */
 function vShop(){
-  const t=todayISO(), F=S.faults.slice().sort((a,b)=>b.date.localeCompare(a.date));
+  const t=todayISO(), F=domFaults().slice().sort((a,b)=>b.date.localeCompare(a.date));
   const open=F.filter(f=>wstatOf(f)!=="تمام‌شده");
   const cnt=w=>F.filter(f=>wstatOf(f)===w&&(w==="تمام‌شده"?f.date>=addDays(t,-29):true)).length;
   const q=open.filter(f=>f.queueFor&&f.queueFor>t).sort((a,b)=>a.queueFor.localeCompare(b.queueFor));
@@ -7615,7 +7639,7 @@ function vShop(){
 
 /* ===== بازدید ظاهری هفتگی ماشین‌آلات ===== */
 function vLook(){
-  const ms=S.machines.filter(m=>m.active!==false);
+  const ms=domMach().filter(m=>m.active!==false);
   if(!ms.length) return `<div class="card"><h3>بازدید ظاهری هفتگی</h3><div class="note">ابتدا ماشین‌آلات را وارد کن.</div></div>`;
   const sel=gv("lkM")||ms[0].id, m=ms.find(x=>x.id===sel)||ms[0];
   const its=lookItems(m);
@@ -10589,7 +10613,8 @@ async function tdXlsCommit(){ let nS=0,nA=0; const touched=[];
   await persist("sheets"); tdX=null; modalClose(); render(); tdToast(`${nS?fa(nS)+" برگه":""}${nS&&nA?" و ":""}${nA?fa(nA)+" خانه‌ی اعلام خواب":""} ثبت شد.`); }
 
 /* ---------- کارت آمادگی از «اعلام خواب» ---------- */
-function tdAvail(f,t){ const A=S.avail.filter(x=>x.date>=f&&x.date<=t&&!isFri(x.date)); const by={};
+function tdAvail(f,t){ const AMD=new Set(domMach().map(m=>m.id));
+  const A=S.avail.filter(x=>x.date>=f&&x.date<=t&&!isFri(x.date)&&(x.dom?x.dom===curDom():AMD.has(x.machineId))); const by={};
   for(const x of A){ const g=by[x.code]||(by[x.code]={code:x.code,m:S.machines.find(m=>m.id===x.machineId),n:0,r:0,k:{}}); g.n++; if(x.k==="ready") g.r++; g.k[x.k]=(g.k[x.k]||0)+1; }
   return Object.values(by).sort((a,b)=>a.r/a.n-b.r/b.n); }
 function tdAvailCard(T){ if(!S.avail||!S.avail.length) return ""; const j=isoToJ(T), f=jToIso(j.jy,j.jm,1), L=tdAvail(f,T); if(!L.length) return "";
