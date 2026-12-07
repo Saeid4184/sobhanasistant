@@ -520,6 +520,109 @@ const secOf=mid=>{ const m=S.machines.find(x=>x.id===mid); return m?secByType(m.
 const secC=k=>(SECS[k]||SECS.other).c, secN=k=>(SECS[k]||SECS.other).name;
 const secTag=k=>k?`<span class="tag" style="border-color:${secC(k)};color:${secC(k)}">${secN(k)}</span>`:"";
 const secBar=k=>k?`border-inline-start:3px solid ${secC(k)};padding-inline-start:8px`:"";
+
+/* ===== لایه «واحد عملیاتی» (dom) — نسخه ۱.۱.۰ =====
+   واحد بارگیری و بچینگ یک واحد مستقل کارخانه است (سه دستگاه A/B/C با
+   اوپراتور و کارگر خودش، دو شیفت) و هیچ آماری با واحد حمل و ماشین‌آلات
+   مشترک ندارد. این لایه بالاتر از sec می‌نشیند: sec گروه و رنگ نمایشی
+   است، dom مرز واقعی داده.
+   نام فیلد dom است نه unit، چون unit در رکوردهای norms و parts به معنای
+   «واحد اندازه‌گیری» (کیلومتر، سرویس در روز) به کار رفته و قاطی می‌شد. */
+const DOMS={prod:{name:"واحد تولید (بچینگ و بارگیری)",short:"تولید",c:"#0e9f6e"},
+            fleet:{name:"واحد حمل و ماشین‌آلات",short:"حمل",c:"#d97706"}};
+const DOM_K=["prod","fleet"];
+const SEC_DOM={batch:"prod",dump:"fleet",mixer:"fleet",pump:"fleet",aux:"fleet",other:""};
+const domBySec=k=>SEC_DOM[k]||"";
+const domByType=t=>domBySec(secByType(t));
+const domOfMach=mid=>{ const m=S.machines.find(x=>x.id===mid); return m?domByType(m.type):""; };
+const domName=d=>(DOMS[d]||{}).name||"واحد نامشخص";
+const domShort=d=>(DOMS[d]||{}).short||"نامشخص";
+const domC=d=>(DOMS[d]||{}).c||"#64748b";
+const domTag=d=>DOMS[d]?`<span class="tag" style="border-color:${domC(d)};color:${domC(d)}">${domShort(d)}</span>`
+  :(d==="dual"?`<span class="tag">هر دو واحد</span>`:`<span class="tag warn">واحد نامشخص</span>`);
+
+/* سمت نفر ← واحد. «تعمیرکار» و سمت‌های مدیریتی عمداً مشترک‌اند و واحد
+   نمی‌گیرند، چون به هر دو واحد سرویس می‌دهند. */
+const ROLE_DOM={"اپراتور بچینگ":"prod","اوپراتور بچینگ":"prod","کارگر بچینگ":"prod",
+  "راننده":"fleet","سرشوفر":"fleet","کارگر محوطه":"fleet","کارواش":"fleet"};
+function domOfCon(cid){ if(!cid) return "";
+  const c=S.contacts.find(x=>x.id===cid); if(!c) return "";
+  return ROLE_DOM[String(c.role||"").trim()]||(c.machineId?domOfMach(c.machineId):""); }
+function domOfPhone(ph){ if(!ph) return "";
+  const p=String(ph).replace(/\D/g,"").slice(-10); if(p.length<7) return "";
+  const c=S.contacts.find(x=>String(x.phone||"").replace(/\D/g,"").slice(-10)===p
+    ||String(x.phone2||"").replace(/\D/g,"").slice(-10)===p);
+  return c?domOfCon(c.id):""; }
+
+/* نوع برگه ← واحد. "dual" یعنی برگه هر دو واحد را تغذیه می‌کند (فرم
+   بارگیری بچینگ: تولید دستگاه بچینگ + سرویس میکسر) و رکوردهای
+   مشتق‌شده‌اش هر یک واحد خودشان را می‌گیرند. */
+const SHEET_DOM={haul:"fleet",dump:"fleet",xwork:"fleet",rwork:"fleet",drep:"fleet",
+  mrep:"fleet",lrep:"fleet",prep:"fleet",project:"fleet",waste:"fleet",mpump:"fleet",
+  orep:"prod",silo:"prod",imix:"prod",ibatch:"prod",mprod:"prod",
+  batch:"dual",
+  rfault:"mach",rstop:"mach",rfuel:"mach",rwash:"mach",roil:"mach",fault:"mach",
+  wash:"mach",fuelcard:"mach",mmach:"mach",saye:"mach",
+  attend:"per",leave:"per",yard:"per",mstaff:"per",
+  mplant:""};
+
+/* قاعده‌ی تعیین واحد برای هر مجموعه:
+   mach = از دستگاه رکورد • per = از سمت نفر • sheet = از نوع برگه
+   prod / fleet = همیشه همان واحد
+   مجموعه‌ای که در این نقشه نیست مشترک است و مهر واحد نمی‌خورد
+   (کاربران، تنظیمات، یادداشت، ایده، کار، چک‌لیست، حوادث، لغت‌نامه…) */
+const COL_DOM={machines:"mach",avail:"mach",faults:"mach",log:"mach",stops:"mach",
+  trips:"mach",fuel:"mach",tires:"mach",washes:"mach",looks:"mach",tcheck:"mach",
+  norms:"mach",cases:"mach",parts:"mach",
+  prod:"prod",batches:"prod",mixes:"prod",calib:"prod",silos:"prod",
+  counts:"prod",receipts:"prod",returns:"prod",opprod:"prod",
+  pumpjobs:"fleet",pdocs:"fleet",verif:"fleet",
+  att:"per",jobs:"per",scores:"per",sms:"per",smsSeg:"per",
+  sheets:"sheet",msum:"sheet"};
+const MACH_F=["machineId","subject","mid","plantId"];
+
+/* تنها مرجع تعیین واحد یک رکورد در کل برنامه. */
+function domCalc(col,r){
+  const rule=COL_DOM[col]; if(!rule||!r||typeof r!=="object") return "";
+  if(rule==="prod"||rule==="fleet") return rule;
+  if(rule==="mach"){
+    if(col==="machines") return r.type?domByType(r.type):"";
+    for(const f of MACH_F) if(r[f]){ const d=domOfMach(r[f]); if(d) return d; }
+    if(r.contactId) return domOfCon(r.contactId);
+    if(r.sec) return domBySec(r.sec);
+    return "";
+  }
+  if(rule==="per"){
+    let d=r.contactId?domOfCon(r.contactId):""; if(d) return d;
+    d=domOfPhone(r.phone||r.from||""); if(d) return d;
+    for(const f of MACH_F) if(r[f]){ d=domOfMach(r[f]); if(d) return d; }
+    if(r.sec) return domBySec(r.sec);
+    return "";
+  }
+  if(rule==="sheet"){
+    const k=SHEET_DOM[r.kind];
+    if(k==="prod"||k==="fleet"||k==="dual") return k;
+    if(k==="mach"){ for(const f of MACH_F) if(r[f]){ const d=domOfMach(r[f]); if(d) return d; } return ""; }
+    if(k==="per"){ const d=r.contactId?domOfCon(r.contactId):""; if(d) return d; return domOfPhone(r.phone||""); }
+    if(r.sec) return domBySec(r.sec);
+    return "";
+  }
+  return "";
+}
+/* مهر واحد، درست پیش از ذخیره. رکوردی که واحدش معلوم نشود مهر "?" می‌گیرد
+   و در «موارد مشکوک واحد» فهرست می‌شود. ذخیره را متوقف نمی‌کنیم: قطع شدن
+   ثبت در کارخانه بدتر از یک رکورد بی‌واحد است که فهرست و اصلاح می‌شود. */
+function domStamp(col,obj){
+  if(!obj||typeof obj!=="object"||!(col in COL_DOM)) return obj;
+  if(obj.dom&&obj.dom!=="?") return obj;
+  obj.dom=domCalc(col,obj)||"?";
+  return obj;
+}
+/* فیلتر واحد. رکورد dual و رکورد بی‌واحد هرگز در آمار یک واحد جمع
+   نمی‌شوند، مگر صریحاً خواسته شود. */
+const inDom=(r,d)=>!!r&&r.dom===d;
+const domOnly=(arr,d)=>(arr||[]).filter(r=>r&&r.dom===d);
+const domCount=(arr,d)=>domOnly(arr,d).length;
 /* رنگ هر تب */
 const TAB_C={today:"#1f6feb",dash:"#0f766e",fleet:"#d97706",sms:"#be185d",perf:"#7c3aed",check:"#0891b2",mach:"#b45309",pm:"#9d174d",wash:"#0284c7",
   batch:"#0e9f6e",mat:"#a16207",plan:"#4338ca",dir:"#c2410c",safety:"#b91c1c",notes:"#525252",rep:"#1d4ed8",ai:"#6d28d9",set:"#475569",
@@ -905,7 +1008,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.0.63";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="1.1.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck"];
 const S={sheets:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -1041,6 +1144,7 @@ async function fillStorage(){const el=document.getElementById("stUse"); if(!el) 
   try{ const e=await navigator.storage.estimate(); el.textContent=fa(+(e.usage/1048576).toFixed(1))+" مگابایت"; }catch(x){ el.textContent="نامشخص"; }}
 async function load(){
   await loadData();
+  try{ await domMigrate(false); }catch(e){ console.warn("مهاجرت واحدها انجام نشد",e); }
   sesRestore();
   showLock();
   render();
@@ -1070,6 +1174,7 @@ function roBlock(){
 async function save(col,obj){
   if(roBlock()) return;
   if(!obj.id) obj.id=uid();
+  domStamp(col,obj);
   const i=S[col].findIndex(x=>x.id===obj.id);
   if(i<0) S[col].push(obj); else S[col][i]=obj;
   render(); await persist(col);
@@ -1086,6 +1191,7 @@ async function save(col,obj){
 async function saveNR(col,obj){
   if(roBlock()) return;
   if(!obj.id) obj.id=uid();
+  domStamp(col,obj);
   const i=S[col].findIndex(x=>x.id===obj.id);
   if(i<0) S[col].push(obj); else S[col][i]=obj;
   await persist(col);
@@ -1096,6 +1202,86 @@ async function del(col,id){
   S[col]=S[col].filter(x=>x.id!==id); render(); await persist(col);
   if(col==="contacts") pushWatch();
   if(["rem","machines","tasks","calib","contacts"].includes(col)) syncNotifications();
+}
+
+/* ---------- مهاجرت یک‌باره‌ی واحدها (نسخه ۱.۱.۰) ----------
+   پیش از نوشتن، یک عکس کامل و مستقل از داده در __domBackup گذاشته می‌شود
+   تا کل مهاجرت با یک دکمه برگشت‌پذیر باشد. گزارش مهاجرت در __domReport
+   می‌نشیند و در تنظیمات نشان داده می‌شود. */
+const DOM_MIG_KEY="__domMigrated";
+let DOM_REP=null;
+async function domMigrate(force){
+  if(!force && await DBS.get(DOM_MIG_KEY)){ DOM_REP=await DBS.get("__domReport")||null; return DOM_REP; }
+  let snap={};
+  try{ for(const c of COLS) snap[c]=JSON.parse(JSON.stringify(S[c]||[]));
+       await DBS.set("__domBackup",{at:Date.now(),build:APP_BUILD,data:snap}); }
+  catch(e){ console.warn("پشتیبان مهاجرت واحد ساخته نشد؛ مهاجرت انجام نشد.",e); return null; }
+  snap=null;
+  const rep={at:Date.now(),build:APP_BUILD,cols:{},unknown:[],total:0,unk:0};
+  for(const c of COLS){
+    if(!(c in COL_DOM)) continue;
+    let n=0,u=0;
+    for(const r of (S[c]||[])){
+      if(!r||typeof r!=="object") continue;
+      const d=domCalc(c,r)||"?"; r.dom=d; n++; rep.total++;
+      if(d==="?"){ u++; rep.unk++;
+        if(rep.unknown.length<400) rep.unknown.push({col:c,id:String(r.id||""),date:r.date||r.ym||"",why:domWhy(c,r)}); }
+    }
+    rep.cols[c]={n:n,u:u};
+    await persist(c);
+  }
+  await DBS.set(DOM_MIG_KEY,new Date().toISOString());
+  await DBS.set("__domReport",rep);
+  DOM_REP=rep;
+  return rep;
+}
+function domWhy(col,r){
+  const rule=COL_DOM[col];
+  if(rule==="mach") return MACH_F.some(f=>r[f])?"دستگاه در بانک ماشین‌آلات پیدا نشد یا نوعش واحد را تعیین نمی‌کند":"رکورد دستگاه ندارد";
+  if(rule==="per") return r.contactId?"سمت این نفر واحد را تعیین نمی‌کند (تعمیرکار یا سمت مدیریتی)":"رکورد نفر یا شماره شناخته‌شده ندارد";
+  if(rule==="sheet") return (SHEET_DOM[r.kind]===undefined)?("نوع برگه در نقشه واحدها نیست: "+(r.kind||"—")):"برگه هر دو واحد را تغذیه می‌کند یا دستگاه/نفرش معلوم نیست";
+  return "قاعده‌ی واحد برای این مجموعه تعیین نشده";
+}
+async function domRollback(){
+  const bk=await DBS.get("__domBackup");
+  if(!bk||!bk.data) return false;
+  for(const c of COLS) if(Array.isArray(bk.data[c])){ S[c]=bk.data[c]; await persist(c); }
+  await DBS.set(DOM_MIG_KEY,"");
+  await DBS.set("__domReport",null);
+  DOM_REP=null;
+  return true;
+}
+const DOM_COLN={machines:"ماشین‌آلات",avail:"وضعیت آماده‌به‌کاری",faults:"خرابی‌ها",log:"سابقه دستگاه",
+  stops:"توقف‌ها",trips:"سرویس‌ها",fuel:"سوخت",tires:"لاستیک",washes:"شست‌وشو",looks:"بازدید ظاهری",
+  tcheck:"چک‌لیست هفتگی",norms:"نُرم‌ها",cases:"پرونده توقف",parts:"قطعات و خرید",prod:"تولید روز",
+  batches:"بچ‌ها",mixes:"طرح اختلاط",calib:"کالیبراسیون",silos:"سیلو",counts:"انبارگردانی",
+  receipts:"رسید مصالح",returns:"بتن برگشتی",opprod:"تولید اوپراتور",pumpjobs:"پمپاژ",
+  pdocs:"اسناد مقاطع پمپ",verif:"تطبیق GPS",att:"حضور و غیاب",jobs:"کار کارگران",scores:"نمره و جریمه",
+  sms:"پیامک",smsSeg:"قطعه‌های پیامک",sheets:"برگه‌های فرم",msum:"آمار دستی ماه"};
+function domCardHtml(){
+  const r=DOM_REP;
+  if(!r) return `<div class="card"><h3>تفکیک واحدها (نسخه ۱.۱.۰)</h3>
+    <div class="note">مهاجرت واحدها هنوز اجرا نشده یا گزارشی ثبت نشده است.</div>
+    <div class="row" style="margin-top:8px"><button class="primary" id="domRun">اجرای مهاجرت واحدها</button></div></div>`;
+  const rows=Object.keys(r.cols).filter(c=>r.cols[c].n).map(c=>
+    [DOM_COLN[c]||c,fa(r.cols[c].n),r.cols[c].u?`<b style="color:var(--bad)">${fa(r.cols[c].u)}</b>`:fa(0)]);
+  const unk=r.unknown.slice(0,60).map(u=>
+    `<div class="item"><div class="t">${esc(DOM_COLN[u.col]||u.col)}${u.date?" • "+esc(u.date.length>7?jal(u.date):u.date):""}</div>
+     <div class="m">${esc(u.why)}</div></div>`).join("");
+  return `<div class="card"><h3>تفکیک واحدها (نسخه ۱.۱.۰)</h3>
+   <div class="note">هر رکورد مهر واحد عملیاتی خود را دارد: ${domTag("prod")} یا ${domTag("fleet")}.
+    رکوردی که واحدش معلوم نشده مهر «نامشخص» خورده و در هیچ آماری شمرده نمی‌شود تا دستی اصلاح شود.</div>
+   <div class="row" style="margin-top:8px">
+     <div class="kpi"><div class="n">${fa(r.total)}</div><div class="l">رکورد مهرخورده</div></div>
+     <div class="kpi"><div class="n" style="color:${r.unk?"var(--bad)":"var(--ok)"}">${fa(r.unk)}</div><div class="l">واحد نامشخص</div></div>
+   </div>
+   ${tbl(["مجموعه","رکورد","نامشخص"],rows)}
+   ${r.unk?`<h3 style="margin-top:12px">موارد مشکوک واحد${r.unknown.length<r.unk?` (${fa(60)} مورد اول از ${fa(r.unk)})`:""}</h3>${unk}`:`<div class="note" style="margin-top:8px">هیچ رکورد بی‌واحدی نماند.</div>`}
+   <div class="row" style="margin-top:10px">
+     <button class="ghost" id="domRun">اجرای دوباره مهاجرت</button>
+     <button class="danger" id="domBack">بازگشت مهاجرت واحدها</button></div>
+   <div class="note" style="margin-top:6px">«بازگشت» داده را به عکس پیش از مهاجرت برمی‌گرداند. رکوردهای ثبت‌شده بعد از مهاجرت در آن عکس نیستند.</div>
+  </div>`;
 }
 
 /* ---------- کمک‌ها ---------- */
@@ -3859,7 +4045,7 @@ function vAvailToday(T){ const L=availM(); if(!L.length) return "";
    ${openF.length?`<div class="row" style="margin-top:9px"><button class="primary" data-fxday="${T}">بستن خرابی‌های برطرف‌شده (${fa(openF.length)} باز)</button></div>`:""}</div>`; }
 
 /* ---------- کارگران محوطه و کارواش ---------- */
-const ROLES=["راننده","سرشوفر","کارگر محوطه","کارواش","اپراتور بچینگ","تعمیرکار","سرپرست کارخانه","دستیار سرپرست کارگاه","مدیریت کارخانه","اپراتور / سایر"];
+const ROLES=["راننده","سرشوفر","کارگر محوطه","کارواش","اپراتور بچینگ","کارگر بچینگ","تعمیرکار","سرپرست کارخانه","دستیار سرپرست کارگاه","مدیریت کارخانه","اپراتور / سایر"];
 /* مدیریت کارخانه، سرپرست و دستیار او پرسنل اجرایی محوطه نیستند و در هیچ
    فهرست و رتبه‌بندی کارگری نمی‌آیند؛ فقط به‌عنوان گوینده‌ی دستور و گیرنده‌ی
    گزارش در اپ می‌مانند. */
@@ -7453,6 +7639,7 @@ async function demoClear(){
 function vSet(){
   const cfg=LS.get("cfg",{}), st0=startISO();
   return `
+  ${domCardHtml()}
   <div class="card"><h3>مبدأ ثبت کامل</h3>
     <div class="note">از این تاریخ به بعد قرار است همه‌ی اطلاعات روزانه کامل وارد شود. روزهای قبل از آن در هشدار «جاافتادگی» و در درصد تکمیل حساب نمی‌شوند و آمارشان از فرم‌های «ماه گذشته» می‌آید.</div>
     <label>تاریخ شروع (شمسی)</label><input id="stDate" value="${esc(st0?jal(st0):"")}" placeholder="۱۴۰۵/۰۹/۰۱" inputmode="numeric">
@@ -7946,6 +8133,10 @@ document.addEventListener("click",async e=>{
       await lexLearn(cur,cur.type); await caseTouch(cur); await verifRun(cur); } return; }
   if(b.dataset.segign){ const s=S.smsSeg.find(y=>y.id===b.dataset.segign); if(!s) return;
     await save("smsSeg",Object.assign({},s,{state:"ignored",status:"archived"})); if(s.kind==="rep") await lexLearn(s,"greet"); return; }
+  if(b.id==="domRun"){ if(!confirm("مهاجرت واحدها دوباره اجرا شود؟ عکس پشتیبان جدیدی از داده فعلی گرفته می‌شود.")) return;
+    const r=await domMigrate(true); tdToast(r?("مهاجرت انجام شد: "+fa(r.total)+" رکورد، "+fa(r.unk)+" نامشخص"):"مهاجرت انجام نشد"); render(); return; }
+  if(b.id==="domBack"){ if(!confirm("کل مهاجرت واحدها برگردد؟ داده به وضعیت پیش از مهاجرت برمی‌گردد.")) return;
+    const ok=await domRollback(); tdToast(ok?"مهاجرت واحدها برگشت.":"عکس پشتیبان مهاجرت پیدا نشد."); render(); return; }
   if(b.id==="saveStart"){ const v=jToIso2(gv("stDate"));
     if(!v) return alert("تاریخ را مثل ۱۴۰۵/۰۹/۰۱ بنویس.");
     LS.set("startISO",v); alert("مبدأ ثبت کامل روی "+jal(v)+" تنظیم شد."); render(); return; }
@@ -8854,7 +9045,7 @@ async function shApply(sh,removing){
     const keep=S[col].filter(x=>!(x.sheet===sh.id&&!ids.has(x.id))); if(keep.length!==S[col].length){ S[col]=keep; touched.add(col); }
     for(const r0 of want){ const r=Object.assign({},r0), init=r.$init||{}; delete r.$init; r.sheet=sh.id;
       const i=S[col].findIndex(x=>x.id===r.id);
-      if(i<0) S[col].push(Object.assign({},init,r)); else S[col][i]=Object.assign({},S[col][i],r);
+      if(i<0) S[col].push(domStamp(col,Object.assign({},init,r))); else S[col][i]=domStamp(col,Object.assign({},S[col][i],r,{dom:""}));
       touched.add(col); } }
   /* اثرهای جانبی */
   if(!removing&&(sh.kind==="fault"||sh.kind==="rfault")) for(const f of (out.faults||[])) if(f.stopped&&f.status!=="fixed"){ const m=S.machines.find(x=>x.id===f.machineId);
@@ -8864,7 +9055,7 @@ async function shApply(sh,removing){
      بازسازی‌شدن با برگه، فقط حجمش به‌روز می‌شود و پاک نمی‌شود. */
   if(!removing&&sh.kind==="silo"&&out.$yprod){ const y=out.$yprod, old=S.prod.find(x=>x.date===y.date);
     if(old){ if(+old.volume!==y.volume){ Object.assign(old,{volume:y.volume}); touched.add("prod"); } }
-    else { S.prod.push({id:"silo_"+y.date,date:y.date,volume:y.volume,grade:"",cement:0,downtime:0,reject:0,notes:"از فرم صبحگاهی مصالح"}); touched.add("prod"); } }
+    else { S.prod.push(domStamp("prod",{id:"silo_"+y.date,date:y.date,volume:y.volume,grade:"",cement:0,downtime:0,reject:0,notes:"از فرم صبحگاهی مصالح"})); touched.add("prod"); } }
   if(!removing&&sh.kind==="saye") for(const r of sh.rows){ const m=tdMach(r.m), e=tdJ(r.exp); if(m&&e&&m.sayeDue!==e){ m.sayeDue=e; touched.add("machines"); } }
   if(["haul","batch"].includes(sh.kind)&&!removing){ const mids=new Set((out.trips||[]).map(x=>x.machineId)), d=sh.date;
     const rep=S.trips.filter(x=>x.date===d&&mids.has(x.machineId)&&!x.sheet&&(x.src==="sms"||x.src==="gps"));
