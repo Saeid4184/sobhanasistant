@@ -5900,6 +5900,11 @@ async function edSave(col,id){ const r=(S[col]||[]).find(x=>String(x.id)===Strin
   for(const k of edKeys(r)){ const el=document.getElementById("edf_"+k); if(!el) continue; const v=el.value, t=typeof r[k];
     u[k]=t==="number"?(+toEn(v)||0):t==="boolean"?v==="1":(r[k]===null&&v==="")?null:(r[k]===null&&!isNaN(+toEn(v))&&v!==""?+toEn(v):v); }
   modalClose(); const n=Object.assign({},r,u); if(col==="sms") n.edited=true;
+  /* فیلدهایی که کاربر دستی عوض کرده علامت می‌خورند (mfix). رکوردی که از یک
+     برگه ساخته شده و بعد دستی اصلاح شده، با اصلاح دوباره‌ی آن برگه در همان
+     فیلدها بازنویسی نمی‌شود — تصحیح آدم بر بازسازی خودکار مقدم است. */
+  { const ch=Object.keys(u).filter(k=>String(r[k]==null?"":r[k])!==String(n[k]==null?"":n[k]));
+    if(ch.length&&(r.sheet||r.sheetSrc)) n.mfix=[...new Set([...(r.mfix||[]),...ch])]; }
   await save(col,n);
   if(col==="opprod"||col==="returns") for(const d of new Set([r.date,n.date])) await syncProdDay(d); }
 /* مقدارهای نشدنی که از خواندن اشتباه پیامک ثبت شده‌اند، یک‌بار پاک می‌شوند */
@@ -9138,14 +9143,20 @@ const DERIVE={
        title:(r.cust||"ایستگاه")+" — "+ic.split("\n")[0].slice(0,60),sev:/مصدوم|زخمی|جدی/.test(ic)?"جدی":"متوسط",
        loc:r.cust||"",desc:ic,people:"",cause:"",action:"",resp:"",status:"open",photos:[],src:"sheet"}); });
    return out; },
+ /* فرم بارگیری بچینگ دو رکورد مستقل می‌سازد:
+      • سرویس میکسر  → واحد حمل  (trips)
+      • تولید اوپراتور → واحد تولید (opprod)
+    هیچ‌کدام در آمار دیگری شمرده نمی‌شود و اختلافشان هیچ هشدار مشترکی
+    نمی‌سازد. sheetSrc نشان می‌دهد هر دو از یک ثبت آمده‌اند، فقط برای
+    ردیابی — نه برای وابسته کردن آمارشان. */
  batch(sh){ const d=sh.date, M=sh.meta||{}, out={trips:[],opprod:[]}; let v=0,t=0; const gr={};
    sh.rows.forEach((r,i)=>{ const b=batchRow(r); if(!(b.m3>0)) return; v+=b.m3; t+=b.tons; if(r.grade) gr[r.grade]=(gr[r.grade]||0)+b.m3;
      const m=tdMach(r.m,MIXT); if(!m) return;
      out.trips.push({id:`sh_${sh.id}_${i}`,date:d,machineId:m.id,driver:tdDriverOf(m),site:r.cust||"",kind:"بتن",material:"",tons:+b.tons.toFixed(2),volume:b.m3,
-       grade:r.grade||"",plant:M.plant||"",tDepart:tdT(r.tm)?d+"T"+tdT(r.tm):"",stage:4,src:"sheet"}); });
+       grade:r.grade||"",plant:M.plant||"",tDepart:tdT(r.tm)?d+"T"+tdT(r.tm):"",stage:4,src:"sheet",dom:"fleet",sheetSrc:sh.id}); });
    const pm=plantByLetter(M.plant), c=tdCon(M.op);
    if(pm&&c&&v>0) out.opprod.push({id:`sh_${sh.id}_op`,date:d,shift:M.shift||"روز",machineId:pm.id,contactId:c.id,volume:+v.toFixed(1),tons:+t.toFixed(1),
-     grade:Object.keys(gr).sort((a,b)=>gr[b]-gr[a])[0]||"",note:"فرم بارگیری",src:"sheet"});
+     grade:Object.keys(gr).sort((a,b)=>gr[b]-gr[a])[0]||"",note:"فرم بارگیری",src:"sheet",dom:"prod",sheetSrc:sh.id});
    return out; },
  silo(sh){ const d=sh.date, M=sh.meta||{}, out={silos:[],counts:[]};
    for(const r of sh.rows){ const b=tdN(r.bands), tn=tdN(r.tons)||(r.bands!==""&&r.bands!=null?+(b*siloBandT(r.silo)).toFixed(1):0);
@@ -9208,7 +9219,13 @@ async function shApply(sh,removing){
     const keep=S[col].filter(x=>!(x.sheet===sh.id&&!ids.has(x.id))); if(keep.length!==S[col].length){ S[col]=keep; touched.add(col); }
     for(const r0 of want){ const r=Object.assign({},r0), init=r.$init||{}; delete r.$init; r.sheet=sh.id;
       const i=S[col].findIndex(x=>x.id===r.id);
-      if(i<0) S[col].push(domStamp(col,Object.assign({},init,r))); else S[col][i]=domStamp(col,Object.assign({},S[col][i],r,{dom:""}));
+      if(i<0){ S[col].push(domStamp(col,Object.assign({},init,r))); }
+      else {
+        /* فیلدهایی که کاربر دستی اصلاح کرده از بازسازی معاف‌اند. */
+        const old=S[col][i], keep={};
+        for(const k of (old.mfix||[])) if(k in r) keep[k]=old[k];
+        S[col][i]=domStamp(col,Object.assign({},old,r,keep,{dom:""}));
+      }
       touched.add(col); } }
   /* اثرهای جانبی */
   if(!removing&&(sh.kind==="fault"||sh.kind==="rfault")) for(const f of (out.faults||[])) if(f.stopped&&f.status!=="fixed"){ const m=S.machines.find(x=>x.id===f.machineId);
