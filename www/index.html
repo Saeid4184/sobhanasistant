@@ -1634,17 +1634,19 @@ function vDash(){
   const all=S.tasks.filter(x=>x.status!=="done");
   const late=all.filter(x=>x.due&&days(x.due,t)<0).length;
   const week=all.filter(x=>x.due&&days(x.due,t)>=0&&days(x.due,t)<=7).length;
-  const last30=S.prod.filter(p=>days(t,p.date)<=30);
+  const CD=curDom(), MDS=new Set(domOnly(S.machines,CD).map(m=>m.id));
+  const inCD=r=>r&&((r.dom&&r.dom!=="?")?r.dom===CD:(r.machineId?MDS.has(r.machineId):false));
+  const last30=S.prod.filter(p=>days(t,p.date)<=30&&inCD(p));
   const vol=last30.reduce((s,p)=>s+(+p.volume||0),0);
   const down=last30.reduce((s,p)=>s+(+p.downtime||0),0);
   const up=[...all].filter(x=>x.due).sort((a,b)=>a.due.localeCompare(b.due)).slice(0,6);
-  const unread=S.reports.filter(r=>!r.read).sort((a,b)=>b.date.localeCompare(a.date))[0], newSms=S.sms.filter(x=>x.status==="new");
-  const ds_=staff(), absAlert=ds_.map(c=>({c,n:S.att.filter(x=>x.contactId===c.id&&x.status==="غیبت"&&x.date>=addDays(todayISO(),-29)).length})).filter(x=>x.n>=3);
+  const unread=S.reports.filter(r=>!r.read).sort((a,b)=>b.date.localeCompare(a.date))[0], newSms=S.sms.filter(x=>x.status==="new"&&(smsDom(x)===CD||!smsDom(x)));
+  const ds_=staff().filter(c=>domOfCon(c.id)===CD), absAlert=ds_.map(c=>({c,n:S.att.filter(x=>x.contactId===c.id&&x.status==="غیبت"&&x.date>=addDays(todayISO(),-29)).length})).filter(x=>x.n>=3);
   return `
-  ${(()=>{const O=openFaults(); return O.length?`<div class="card" style="border-color:var(--bad)"><h3>${fa(O.length)} خرابی باز</h3>
+  ${(()=>{const O=openFaultsDom(CD); return O.length?`<div class="card" style="border-color:var(--bad)"><h3>${fa(O.length)} خرابی باز ${domTag(CD)}</h3>
     <div class="m">${O.slice(0,3).map(f=>esc(mName(f.machineId))+" — "+esc(String(f.title||"").slice(0,40))).join("<br>")}</div>
     <div class="row" style="margin-top:8px"><button class="primary" data-fxopen="1">تعیین تکلیف خرابی‌ها</button></div></div>`:"";})()}
-  ${(()=>{const L=availM().filter(m=>!availOf(String(m.code||m.name),todayISO()));
+  ${(()=>{const L=availM().filter(m=>MDS.has(m.id)&&!availOf(String(m.code||m.name),todayISO()));
     return L.length?`<div class="card"><h3>آمادگی امروز ناقص است</h3><div class="m">${fa(L.length)} دستگاه هنوز در فهرست آمادگی امروز علامت نخورده؛ غیبت‌ها هم از همان‌جا ثبت می‌شود.</div>
      <div class="row" style="margin-top:8px"><button class="primary" data-tab="today">رفتن به فهرست آمادگی</button></div></div>`:"";})()}
   ${absAlert.length?`<div class="card"><h3>غیبت‌های مکرر</h3>${absAlert.map(x=>`<div class="m">${esc(x.c.name)}: ${fa(x.n)} غیبت در ۳۰ روز اخیر</div>`).join("")}</div>`:""}
@@ -1656,32 +1658,32 @@ function vDash(){
     <div class="row" style="margin-top:8px"><button class="primary" data-openrep="${unread.id}">خواندن تحلیل</button></div></div>`:""}
   <div class="card"><h3>چک‌لیست امروز</h3>${checkProgress()}
     <div class="row" style="margin-top:8px"><button class="ghost" data-tab="check">باز کردن چک‌لیست</button></div></div>
-  <div class="card"><h3>ناوگان امروز</h3>
-    <div class="m note">${fa(S.trips.filter(x=>x.date===todayISO()).length)} سرویس • ${fa(S.trips.filter(x=>x.date===todayISO()).reduce((a,x)=>a+(+x.volume||0),0))} م³ •
-      ${fa(S.trips.filter(x=>x.stage<4).length)} دستگاه بیرون از کارگاه</div>
-    <div class="row" style="margin-top:8px"><button class="ghost" data-tab="fleet">ناوگان زنده</button></div></div>
-  ${lowStock().length?`<div class="card"><h3>کمبود مواد اولیه</h3>${lowStock().map(([k,n,u])=>`<div class="item"><div class="t">${n}<span class="tag due">${f1(stockOf(k).stock)} ${u}</span></div></div>`).join("")}
+  ${CD!=="fleet"?"":`<div class="card"><h3>ناوگان امروز</h3>
+    <div class="m note">${fa(S.trips.filter(x=>x.date===todayISO()&&inCD(x)).length)} سرویس • ${fa(S.trips.filter(x=>x.date===todayISO()&&inCD(x)).reduce((a,x)=>a+(+x.volume||0),0))} م³ •
+      ${fa(S.trips.filter(x=>x.stage<4&&inCD(x)).length)} دستگاه بیرون از کارگاه</div>
+    <div class="row" style="margin-top:8px"><button class="ghost" data-tab="fleet">ناوگان زنده</button></div></div>`}
+  ${CD==="prod"&&lowStock().length?`<div class="card"><h3>کمبود مواد اولیه</h3>${lowStock().map(([k,n,u])=>`<div class="item"><div class="t">${n}<span class="tag due">${f1(stockOf(k).stock)} ${u}</span></div></div>`).join("")}
     <div class="row" style="margin-top:8px"><button class="ghost" data-tab="mat">مواد اولیه</button></div></div>`:""}
   <div class="kpis">
     <div class="kpi"><div class="n" style="color:var(--bad)">${fa(late)}</div><div class="l">کار عقب‌افتاده</div></div>
     <div class="kpi"><div class="n" style="color:var(--warn)">${fa(week)}</div><div class="l">کار هفته پیش‌رو</div></div>
-    <div class="kpi"><div class="n">${fa(Math.round(vol))}</div><div class="l">تولید ۳۰ روز (م³)</div></div>
-    <div class="kpi"><div class="n">${fa(statM().length)}</div><div class="l">دستگاه ثبت‌شده</div></div>
+    ${CD==="prod"?`<div class="kpi"><div class="n">${fa(Math.round(vol))}</div><div class="l">تولید ۳۰ روز (م³)</div></div>`:""}
+    <div class="kpi"><div class="n">${fa(statM().filter(m=>MDS.has(m.id)).length)}</div><div class="l">دستگاه این واحد</div></div>
   </div>
   <div class="card"><h3>نزدیک‌ترین کارها</h3>
     ${up.length?up.map(x=>{const[s,c]=st(x);return `<div class="item"><div class="t">${x.title}</div>
       <div class="m">${mName(x.machineId)} • ${kindName(x.kind)}<span class="tag ${c}">${s}</span></div></div>`}).join("")
       :'<div class="empty">فعلاً کاری ثبت نشده است.</div>'}
   </div>
-  <div class="card"><h3>وضعیت ۳۰ روز اخیر</h3>
+  ${CD!=="prod"?"":`<div class="card"><h3>وضعیت تولید ۳۰ روز اخیر</h3>
     <div class="m note">توقف تولید: ${fa(down)} دقیقه • میانگین روزانه: ${fa((vol/Math.max(1,last30.length)).toFixed(1))} م³ •
     روزهای ثبت‌شده: ${fa(last30.length)}</div>
     ${last30.length?chart("line",last30.slice(-14).map(p=>jal(p.date).split(" ")[0]),last30.slice(-14).map(p=>+p.volume||0),"var(--brand)"):'<div class="empty">داده تولیدی ثبت نشده.</div>'}
-  </div>
-  <div class="card"><h3>هشدارهای ناوگان</h3>
-    <div class="m note">${fa(S.faults.filter(f=>f.status!=="fixed").length)} خرابی باز •
-      ${fa(S.machines.filter(m=>m.status==="در تعمیر").length)} دستگاه در تعمیر • ${fa(openTasks("dir").length)} دستور مدیر در انتظار</div>
-    ${docAlerts().slice(0,4).map(a=>{const[s,c]=dueTag(a.d);return `<div class="item"><div class="t">${esc(a.m.name)} — ${a.l}<span class="tag ${c}">${s}</span></div></div>`}).join("")}
+  </div>`}
+  <div class="card"><h3>هشدارهای ${CD==="prod"?"واحد تولید":"ناوگان"} ${domTag(CD)}</h3>
+    <div class="m note">${fa(openFaultsDom(CD).length)} خرابی باز •
+      ${fa(domOnly(S.machines,CD).filter(m=>m.status==="در تعمیر").length)} دستگاه در تعمیر • ${fa(openTasks("dir").length)} دستور مدیر در انتظار</div>
+    ${docAlerts().filter(a=>MDS.has(a.m.id)).slice(0,4).map(a=>{const[s,c]=dueTag(a.d);return `<div class="item"><div class="t">${esc(a.m.name)} — ${a.l}<span class="tag ${c}">${s}</span></div></div>`}).join("")}
     <div class="row" style="margin-top:8px"><button class="ghost" data-tab="mach">ناوگان و خرابی‌ها</button><button class="ghost" data-tab="dir">دستورات مدیر</button></div>
   </div>`;
 }
@@ -3909,15 +3911,17 @@ function drvAdvice(p,all){const a=[];
 function periodChips(){return `<div class="chips">${[7,30,90].map(n=>`<button class="chip ${perfP===n?"on":""}" data-perfp="${n}">${fa(n)} روز</button>`).join("")}</div>`;}
 function vPerf(){const sub={mach:vPerfMach,drv:vPerfDrv,wrk:vWorkers,wash:vWashPerf,abs:vAbs}[psub]||vPerfMach;
   return `<div class="chips" style="margin:0 0 12px">${[["mach","ماشین‌آلات"],["drv","رانندگان"],["wrk","کارگران محوطه"],["wash","کارواش"],["abs","غیبت‌ها"]].map(([k,n])=>`<button class="chip ${psub===k?"on":""}" data-psub="${k}">${n}</button>`).join("")}</div>${sub()}`;}
-function vPerfMach(){const t=todayISO(), f=addDays(t,-(perfP-1)), all=S.machines.filter(m=>m.status!=="غیرفعال").map(m=>machPerf(m,f,t)), rk=[...all].sort((a,b)=>(b.score??-1)-(a.score??-1));
-  if(!all.length) return '<div class="card"><div class="empty">ابتدا دستگاه‌ها را در تب ماشین‌آلات ثبت کن.</div></div>';
+/* رتبه‌بندی فقط میان دستگاه‌های یک واحد. مقایسه‌ی بچینگ با کمپرسی
+   بی‌معناست: نُرم، شرایط کار و معنای توقفشان یکی نیست. */
+function vPerfMach(){const t=todayISO(), f=addDays(t,-(perfP-1)), all=domOnly(S.machines,curDom()).filter(m=>m.status!=="غیرفعال").map(m=>machPerf(m,f,t)), rk=[...all].sort((a,b)=>(b.score??-1)-(a.score??-1));
+  if(!all.length) return `<div class="card"><div class="empty">در ${esc(domName(curDom()))} دستگاه فعالی ثبت نشده.</div></div>`;
   const tot=k=>sumBy(all,x=>x[k]);
   return `${periodChips()}
   <div class="kpis"><div class="kpi"><div class="n">${fa(sumBy(all,x=>x.fs.length))}</div><div class="l">خرابی</div></div>
    <div class="kpi"><div class="n">${f1(tot("downMin")/60)}</div><div class="l">ساعت توقف</div></div>
    <div class="kpi"><div class="n">${fa(Math.round(avg(all.map(x=>x.A))*100))}٪</div><div class="l">میانگین دسترس‌پذیری</div></div>
    </div>
-  <div class="card"><h3>رتبه‌بندی ماشین‌آلات</h3><div class="scrollx"><table><tr><th>#</th><th>دستگاه</th><th>امتیاز</th><th>دسترس‌پذیری</th><th>خرابی</th><th>توقف (ساعت)</th><th>سرویس</th></tr>
+  <div class="card"><h3>رتبه‌بندی ${curDom()==="prod"?"دستگاه‌های تولید":"ماشین‌آلات حمل"} ${domTag(curDom())}</h3><div class="scrollx"><table><tr><th>#</th><th>دستگاه</th><th>امتیاز</th><th>دسترس‌پذیری</th><th>خرابی</th><th>توقف (ساعت)</th><th>سرویس</th></tr>
    ${rk.map((p,i)=>{const [g,gc]=grade(p.score);return `<tr><td>${fa(i+1)}</td><td>${esc(p.m.name)}</td><td><span class="tag ${gc}" style="margin:0">${p.score==null?"—":fa(p.score)} ${g}</span></td>
     <td>${fa(Math.round(p.A*100))}٪</td><td>${fa(p.fs.length)}</td><td>${f1(p.downMin/60)}</td><td>${fa(p.trips)}</td></tr>`}).join("")}</table></div>
    <div class="note" style="margin-top:6px">امتیاز از دسترس‌پذیری (۳۵٪)، تعداد خرابی (۲۵٪)، نگهداری به‌موقع (۱۵٪)، مصرف سوخت (۱۵٪) و ظاهر (۱۰٪) ساخته می‌شود. توقف‌ها از خرابی‌ها، توقف‌های ثبت‌شده و پیامک رانندگان جمع می‌شوند.</div></div>
@@ -4997,33 +5001,56 @@ function periodRange(k){const t=todayISO();
   if(k==="m1") return monthRange(-1);
   const r=monthRange(0); return {from:r.from,to:t,label:r.label+" (تا امروز)"};}
 function prevRange(r){const n=days(r.to,r.from)+1; return {from:addDays(r.from,-n),to:addDays(r.from,-1)};}
-function metrics(f,t){
-  const P=S.prod.filter(p=>inR(p.date,f,t)), vol=sumBy(P,p=>p.volume), rej=sumBy(P,p=>p.reject), down=sumBy(P,p=>p.downtime);
-  const T=S.trips.filter(x=>inR(x.date,f,t)), cyc=T.map(tripCycle).filter(x=>x>0), tripDays=new Set(T.map(x=>x.date)).size;
-  const F=S.fuel.filter(x=>inR(x.date,f,t)), fr=fuelRates();
-  const repair=sumBy(S.faults.filter(x=>x.status==="fixed"&&inR(x.fixedDate||x.date,f,t)),x=>x.cost)+sumBy(S.log.filter(l=>l.kind!=="fault"&&inR(l.date,f,t)),l=>l.cost);
+/* ===== شاخص‌ها به تفکیک واحد (مرحله ۴) =====
+   هیچ شاخصی روی دو واحد میانگین گرفته نمی‌شود. هر واحد شاخص‌های خودش را
+   دارد و شاخصی که برای یک واحد معنا ندارد در آن واحد اصلاً نشان داده
+   نمی‌شود — به‌جای اینکه صفرِ گمراه‌کننده بگیرد.
+   dmOf: رکوردی که مهر واحد دارد از روی همان، وگرنه از روی دستگاهش. */
+function domFilter(arr,D,MD){ return (arr||[]).filter(r=>r&&((r.dom&&r.dom!=="?")?r.dom===D:(r.machineId?MD.has(r.machineId):false))); }
+function metrics(f,t,dm){
+  const D=dm||curDom(), MD=new Set(domOnly(S.machines,D).map(m=>m.id));
+  const P=domFilter(S.prod,D,MD).filter(p=>inR(p.date,f,t)), vol=sumBy(P,p=>p.volume), rej=sumBy(P,p=>p.reject), down=sumBy(P,p=>p.downtime);
+  const T=domFilter(S.trips,D,MD).filter(x=>inR(x.date,f,t)), cyc=T.map(tripCycle).filter(x=>x>0), tripDays=new Set(T.map(x=>x.date)).size;
+  const F=domFilter(S.fuel,D,MD).filter(x=>inR(x.date,f,t)), fr=fuelRates();
+  const FA=domFilter(S.faults,D,MD), LG=domFilter(S.log,D,MD);
+  const repair=sumBy(FA.filter(x=>x.status==="fixed"&&inR(x.fixedDate||x.date,f,t)),x=>x.cost)+sumBy(LG.filter(l=>l.kind!=="fault"&&inR(l.date,f,t)),l=>l.cost);
   const ds=[]; for(let d=f; d<=t && d<=todayISO(); d=addDays(d,1)) ds.push(d);
-  const oe=ds.map(oeeDay).filter(Boolean);
+  /* OEE از تولید خط بچینگ می‌آید و در واحد حمل اصلاً معنا ندارد. */
+  const oe=D==="prod"?ds.map(oeeDay).filter(Boolean):[];
   const ck=S.check.length?ds.map(d=>S.ticks.find(x=>x.id===d)).filter(Boolean).map(x=>(x.done||[]).filter(id=>S.check.some(c=>c.id===id)).length/S.check.length*100):[];
-  const stops={}; S.stops.filter(x=>inR(x.date,f,t)).forEach(x=>stops[x.cat]=(stops[x.cat]||0)+(+x.min||0));
-  return {vol,days:P.length,rej,rejPct:vol?rej/vol*100:null,down,downPerDay:P.length?down/P.length:null,
+  const stops={}; domFilter(S.stops,D,MD).filter(x=>inR(x.date,f,t)).forEach(x=>stops[x.cat]=(stops[x.cat]||0)+(+x.min||0));
+  /* آماده‌به‌کاری هر واحد با مبنای خودش:
+       (زمان بازه × تعداد دستگاه فعال واحد − ساعت خواب خرابی همان واحد)
+       ÷ (زمان بازه × تعداد دستگاه فعال واحد) × ۱۰۰
+     نُرم و مبنای یک واحد هرگز روی واحد دیگر اعمال نمی‌شود. اگر دستگاه
+     فعالی در واحد نباشد، عدد ساخته نمی‌شود و «داده ناکافی» می‌ماند. */
+  const AM=domOnly(S.machines,D).filter(m=>m.status!=="غیرفعال"&&!m.offStat);
+  const perH=(days(t,f)+1)*24;
+  const dnH=sumBy(FA.filter(x=>x.status==="fixed"&&+x.downH>0&&inR(x.date,f,t)),x=>+x.downH||0);
+  const availPct=(AM.length&&perH>0)?Math.max(0,Math.min(100,(1-dnH/(AM.length*perH))*100)):null;
+  return {availPct,availN:AM.length,availDownH:dnH,vol,days:P.length,rej,rejPct:vol?rej/vol*100:null,down,downPerDay:P.length?down/P.length:null,
     trips:T.length,tripVol:sumBy(T,x=>x.volume),tripsPerDay:tripDays?T.length/tripDays:null,cycle:cyc.length?avg(cyc):null,
     fuelL:sumBy(F,x=>x.liters),fuelCost:sumBy(F,x=>x.cost),fuelAbn:F.filter(x=>fr[x.id]&&fr[x.id].abn).length,
-    faults:S.faults.filter(x=>inR(x.date,f,t)).length,repair,oee:oe.length?avg(oe.map(x=>x.O))*100:null,check:ck.length?avg(ck):null,stops,
+    dom:D,faults:FA.filter(x=>inR(x.date,f,t)).length,repair,oee:oe.length?avg(oe.map(x=>x.O))*100:null,check:ck.length?avg(ck):null,stops,
     recv:S.receipts.filter(r=>inR(r.date,f,t)),dirDone:S.tasks.filter(x=>x.kind==="dir"&&x.status==="done"&&inR(x.lastDone,f,t)).length};}
+/* dm: شاخصی که فقط به یک واحد تعلق دارد. بدون dm یعنی در هر دو واحد
+   معنا دارد و جدا حساب می‌شود (نه یک عدد مشترک). */
 const KPIS=[
-  {k:"oee",n:"راندمان OEE",u:"٪",dir:"up",def:60},
-  {k:"rejPct",n:"بتن برگشتی",u:"٪ تولید",dir:"down",def:1},
-  {k:"downPerDay",n:"توقف روزانه",u:"دقیقه",dir:"down",def:30},
-  {k:"cycle",n:"میانگین سیکل سرویس",u:"دقیقه",dir:"down",def:90},
-  {k:"tripsPerDay",n:"سرویس در روز",u:"سرویس",dir:"up",def:20},
+  {k:"oee",n:"راندمان OEE",u:"٪",dir:"up",def:60,dm:"prod"},
+  {k:"rejPct",n:"بتن برگشتی",u:"٪ تولید",dir:"down",def:1,dm:"prod"},
+  {k:"downPerDay",n:"توقف روزانه خط",u:"دقیقه",dir:"down",def:30,dm:"prod"},
+  {k:"cycle",n:"میانگین سیکل سرویس",u:"دقیقه",dir:"down",def:90,dm:"fleet"},
+  {k:"tripsPerDay",n:"سرویس در روز",u:"سرویس",dir:"up",def:20,dm:"fleet"},
+  {k:"availPct",n:"آماده‌به‌کاری واحد",u:"٪",dir:"up",def:90},
   {k:"faults",n:"خرابی‌های ثبت‌شده",u:"مورد",dir:"down",def:5},
   {k:"check",n:"انجام چک‌لیست روزانه",u:"٪",dir:"up",def:90},
-  {k:"fuelAbn",n:"سوخت‌گیری غیرعادی",u:"مورد",dir:"down",def:0},
+  {k:"fuelAbn",n:"سوخت‌گیری غیرعادی",u:"مورد",dir:"down",def:0,dm:"fleet"},
   {k:"pmLate",n:"نگهداری عقب‌افتاده (الان)",u:"مورد",dir:"down",def:0}];
 const kpiTarget=k=>{const o=LS.get("kpiT",{}); return o[k]!=null&&o[k]!==""?+o[k]:KPIS.find(x=>x.k===k).def;};
-function kpiEval(m){const pmLate=S.tasks.filter(t=>t.kind==="pm"&&t.status!=="done"&&st(t)[1]==="due").length;
-  return KPIS.map(K=>{const v=K.k==="pmLate"?pmLate:m[K.k], tg=kpiTarget(K.k); let c="";
+function kpiEval(m,dm){const D=dm||(m&&m.dom)||curDom(), MD=new Set(domOnly(S.machines,D).map(x=>x.id));
+  const pmLate=S.tasks.filter(t=>t.kind==="pm"&&t.status!=="done"&&st(t)[1]==="due"
+    &&(t.machineId?MD.has(t.machineId):true)).length;
+  return KPIS.filter(K=>!K.dm||K.dm===D).map(K=>{const v=K.k==="pmLate"?pmLate:m[K.k], tg=kpiTarget(K.k); let c="";
     if(v!=null){ if(K.dir==="up") c=v>=tg?"g":v>=tg*0.9?"y":"r"; else c=v<=tg?"g":(tg>0&&v<=tg*1.1)?"y":"r"; }
     return Object.assign({},K,{v,tg,c});});}
 const fmtV=(v,d)=>v==null?"—":fa(+(+v).toFixed(d==null?1:d));
@@ -6711,8 +6738,8 @@ function vRep(){const sub={mgmt:vMgmt,bfull:vBatchFull,viz:vViz,out:vOut,edit:vE
   return `<div class="chips" style="margin:0 0 12px">${RSUBS.map(([k,n])=>`<button class="chip ${k===rsub?"on":""}" data-rsub="${k}">${n}</button>`).join("")}</div>${sub()}`;}
 function vCmp(){const cur=monthRange(0), pv=monthRange(-1), t=todayISO(), el=days(t,cur.from)+1;
   const pTo=cmpSame?(addDays(pv.from,el-1)<pv.to?addDays(pv.from,el-1):pv.to):pv.to;
-  const a=withM(metrics(cur.from,t)), b=withM(metrics(pv.from,pTo));
-  return `<div class="card"><h3>${cur.label} در برابر ${pv.label}</h3>
+  const CD=curDom(), a=withM(metrics(cur.from,t,CD)), b=withM(metrics(pv.from,pTo,CD));
+  return `<div class="card"><h3>${cur.label} در برابر ${pv.label} ${domTag(CD)}</h3>
    <div class="chips"><button class="chip ${cmpSame?"on":""}" data-cmpsame="1">هم‌دوره (${fa(el)} روز اول)</button><button class="chip ${!cmpSame?"on":""}" data-cmpsame="0">کل ماه قبل</button></div>
    <div class="scrollx"><table><tr><th>شاخص</th><th>${pv.label}</th><th>${cur.label}</th><th>تغییر</th></tr>
    ${CMP_ROWS.map(([n,k,d,bt])=>{const [c,cl]=chg(a[k],b[k],bt);return `<tr><td>${n}</td><td>${fmtV(b[k],d)}</td><td><b>${fmtV(a[k],d)}</b></td><td><span class="tag ${cl}" style="margin:0">${c}</span></td></tr>`}).join("")}</table></div>
@@ -6720,8 +6747,10 @@ function vCmp(){const cur=monthRange(0), pv=monthRange(-1), t=todayISO(), el=day
    ${(()=>{const ks=[...new Set([...Object.keys(a.stops),...Object.keys(b.stops)])].sort((x,y)=>(a.stops[y]||0)-(a.stops[x]||0));
      return ks.length?`<div class="card"><h3>توقف به تفکیک علت (دقیقه)</h3><div class="scrollx"><table><tr><th>علت</th><th>${pv.label}</th><th>${cur.label}</th><th>تغییر</th></tr>
       ${ks.map(k=>{const [c,cl]=chg(a.stops[k]||0,b.stops[k]||0,"down");return `<tr><td>${esc(k)}</td><td>${fa(b.stops[k]||0)}</td><td><b>${fa(a.stops[k]||0)}</b></td><td><span class="tag ${cl}" style="margin:0">${c}</span></td></tr>`}).join("")}</table></div></div>`:""})()}`;}
-function vKpi(){const t=todayISO(), m=metrics(addDays(t,-29),t), ev=kpiEval(m), cnt=c=>ev.filter(x=>x.c===c).length;
-  return `<div class="card"><h3>شاخص‌های کلیدی — ۳۰ روز اخیر</h3>
+function vKpi(){const t=todayISO(), CD=curDom(), m=metrics(addDays(t,-29),t,CD), ev=kpiEval(m,CD), cnt=c=>ev.filter(x=>x.c===c).length;
+  return `<div class="card"><h3>شاخص‌های کلیدی — ۳۰ روز اخیر ${domTag(CD)}</h3>
+   <div class="note">این شاخص‌ها فقط ${esc(domName(CD))} را می‌سنجند؛ با واحد دیگر میانگین گرفته نمی‌شود.
+    آماده‌به‌کاری این واحد = (زمان بازه × ${fa(m.availN||0)} دستگاه فعال واحد − ${fmtV(m.availDownH)} ساعت خواب خرابی) ÷ (زمان بازه × ${fa(m.availN||0)} دستگاه) × ۱۰۰${m.availPct==null?" — داده ناکافی":""}.</div>
    <div class="chips"><span class="chip">🟢 ${fa(cnt("g"))} در هدف</span><span class="chip">🟡 ${fa(cnt("y"))} نزدیک هدف</span><span class="chip">🔴 ${fa(cnt("r"))} دور از هدف</span></div>
    ${ev.map(x=>`<div class="kpirow"><span class="dot ${x.c}"></span><div style="flex:1"><div class="t">${x.n}</div><div class="m">هدف: ${x.dir==="up"?"حداقل":"حداکثر"} ${fa(x.tg)} ${x.u}</div></div>
      <div class="kv">${x.v==null?"—":fmtV(x.v,x.k==="tripsPerDay"||x.k==="rejPct"?1:0)}<small> ${x.v==null?"":x.u}</small></div></div>`).join("")}
@@ -6729,20 +6758,20 @@ function vKpi(){const t=todayISO(), m=metrics(addDays(t,-29),t), ev=kpiEval(m), 
    <div class="card"><details><summary>تنظیم هدف‌ها</summary><div class="grid2">
     ${KPIS.map(K=>`<div><label>${K.n} (${K.u})</label><input id="kt_${K.k}" type="text" inputmode="decimal" value="${kpiTarget(K.k)}"></div>`).join("")}</div>
     <div class="row" style="margin-top:9px"><button class="primary" id="saveKpi">ذخیره هدف‌ها</button></div></details></div>`;}
-function relRows(n){const t=todayISO(), f=addDays(t,-(n-1));
-  return S.machines.map(m=>{const fs=S.faults.filter(x=>x.machineId===m.id&&inR(x.date,f,t)), fixed=fs.filter(x=>x.status==="fixed"&&+x.downH>0);
+function relRows(n,dm){const t=todayISO(), f=addDays(t,-(n-1));
+  return domOnly(S.machines,dm||curDom()).map(m=>{const fs=S.faults.filter(x=>x.machineId===m.id&&inR(x.date,f,t)), fixed=fs.filter(x=>x.status==="fixed"&&+x.downH>0);
     const repair=sumBy(S.faults.filter(x=>x.machineId===m.id&&x.status==="fixed"&&inR(x.fixedDate||x.date,f,t)),x=>x.cost)+sumBy(S.log.filter(l=>l.machineId===m.id&&l.kind!=="fault"&&inR(l.date,f,t)),l=>l.cost);
     const fuel=sumBy(S.fuel.filter(x=>x.machineId===m.id&&inR(x.date,f,t)),x=>x.cost), trips=S.trips.filter(x=>x.machineId===m.id&&inR(x.date,f,t)).length;
     const downH=sumBy(fixed,x=>x.downH);
     return {m,n:fs.length,mtbf:fs.length?n/fs.length:null,mttr:fixed.length?downH/fixed.length:null,avail:Math.max(0,1-downH/(n*24))*100,repair,fuel,total:repair+fuel,trips,perTrip:trips?(repair+fuel)/trips:null};});}
 function vRel(){const rs=relRows(relDays), byCost=[...rs].sort((a,b)=>b.total-a.total), max=byCost.length?Math.max(1,byCost[0].total):1, tot=sumBy(rs,r=>r.total);
   return `<div class="chips">${[30,90,365].map(n=>`<button class="chip ${relDays===n?"on":""}" data-reldays="${n}">${fa(n)} روز</button>`).join("")}</div>
-  <div class="card"><h3>قابلیت اطمینان ماشین‌آلات</h3>
+  <div class="card"><h3>قابلیت اطمینان ${curDom()==="prod"?"دستگاه‌های تولید":"ماشین‌آلات حمل"} ${domTag(curDom())}</h3>
    ${rs.length?`<div class="scrollx"><table><tr><th>دستگاه</th><th>خرابی</th><th>MTBF (روز)</th><th>MTTR (ساعت)</th><th>دسترس‌پذیری</th></tr>
     ${[...rs].sort((a,b)=>b.n-a.n).map(r=>`<tr><td>${esc(r.m.name)}</td><td>${fa(r.n)}</td><td style="${r.mtbf!=null&&r.mtbf<15?"color:var(--bad);font-weight:700":""}">${r.mtbf==null?"بیش از "+fa(relDays):fa(Math.round(r.mtbf))}</td>
      <td>${r.mttr==null?"—":fmtV(r.mttr)}</td><td>${fa(Math.round(r.avail))}٪</td></tr>`).join("")}</table></div>
     <div class="note" style="margin-top:6px">MTBF: میانگین فاصله بین دو خرابی؛ هرچه بیشتر بهتر. MTTR: میانگین زمان تعمیر؛ هرچه کمتر بهتر. هر دو از خرابی‌های ثبت‌شده حساب می‌شوند.</div>`
-    :'<div class="empty">دستگاهی ثبت نشده.</div>'}</div>`;}
+    :`<div class="empty">در ${esc(domName(curDom()))} دستگاهی ثبت نشده.</div>`}</div>`;}
 function vExp(){const ai=S.reports.length;
   return `<div class="card"><h3>گزارش PDF برای مدیر</h3>
    <label>بازه گزارش</label><select id="rpPer"><option value="w">هفت روز اخیر</option><option value="m0">ماه جاری تا امروز</option><option value="m1">ماه قبل</option><option value="d30">۳۰ روز اخیر</option></select>
@@ -7428,7 +7457,11 @@ const GEAR_ORDER=["dump","batch","mixer","pump","aux"];
 const gearThr=()=>+LS.get("gearThr",70)||70;
 function gearState(){
   const thr=gearThr(), out=[];
+  /* فقط بخش‌های واحد جاری. زنجیره‌ی چرخ‌دنده‌ها نباید نشان بدهد که توقف
+     بچینگ، ناوگان حمل را می‌خواباند: دو واحد مستقل‌اند. */
+  const CD=curDom();
   for(const k of GEAR_ORDER){
+    if(domBySec(k)!==CD) continue;
     const S2=SECS[k], ms=S.machines.filter(m=>secByType(m.type)===k&&m.status!=="غیرفعال"&&!m.offStat);
     const of=S.faults.filter(f=>f.status!=="fixed"&&secOf(f.machineId)===k);
     const down=ms.filter(m=>m.status==="در تعمیر"||of.some(f=>f.machineId===m.id));
