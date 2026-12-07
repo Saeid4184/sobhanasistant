@@ -575,7 +575,10 @@ const SHEET_DOM={haul:"fleet",dump:"fleet",xwork:"fleet",rwork:"fleet",drep:"fle
   rfault:"mach",rstop:"mach",rfuel:"mach",rwash:"mach",roil:"mach",fault:"mach",
   wash:"mach",fuelcard:"mach",mmach:"mach",saye:"mach",
   attend:"per",leave:"per",yard:"per",mstaff:"per",
-  mplant:""};
+  /* خلاصه ماهانه کل کارخانه در یک برگه هم متراژ تولید و سیمان دارد و هم
+     سوخت، هزینه تعمیرات و کارواش. برگه به هر دو واحد داده می‌دهد (dual) و
+     هر گزارش فقط فیلدهای خودش را می‌خواند؛ عددی با هم جمع نمی‌شود. */
+  mplant:"dual"};
 
 /* قاعده‌ی تعیین واحد برای هر مجموعه:
    mach = از دستگاه رکورد • per = از سمت نفر • sheet = از نوع برگه
@@ -5273,11 +5276,16 @@ function mgMach(f,t){
     sleepMin:sumBy(Ft,x=>(+x.downH||0)*60),wash:{n:W.length,src:mgSrc(W)},src:mgSrc(T)}; }
 
 /* ---------- ۳) تعمیرگاه ---------- */
-function mgShop(f,t){
-  const New=S.faults.filter(x=>inR(x.date,f,t));
-  const Fx=S.faults.filter(x=>x.status==="fixed"&&inR(x.fixedDate||x.date,f,t));
+/* تعمیرگاه به هر دو واحد سرویس می‌دهد، ولی در گزارشِ هر واحد فقط
+   خرابی‌های همان واحد شمرده می‌شوند. نفرات تعمیرگاه مشترک می‌مانند و
+   سهم هر کدام در همان واحد نوشته می‌شود. */
+function mgShop(f,t,dm){
+  const D=dm||curDom(), MD=new Set(domOnly(S.machines,D).map(m=>m.id));
+  const FA=domFilter(S.faults,D,MD);
+  const New=FA.filter(x=>inR(x.date,f,t));
+  const Fx=FA.filter(x=>x.status==="fixed"&&inR(x.fixedDate||x.date,f,t));
   const dd=Fx.map(x=>days(x.fixedDate||x.date,x.date)).filter(x=>x>=0);
-  const open=S.faults.filter(x=>wstatOf(x)!=="تمام‌شده");
+  const open=FA.filter(x=>wstatOf(x)!=="تمام‌شده");
   const byStat={}; WSTAT.forEach(w=>byStat[w]=0);
   open.forEach(x=>{ const w=wstatOf(x); byStat[w]=(byStat[w]||0)+1; });
   byStat["تمام‌شده"]=Fx.length;
@@ -5285,7 +5293,7 @@ function mgShop(f,t){
     .sort((a,b)=>a.date.localeCompare(b.date));
   const perM={}; New.forEach(x=>{ const k=x.machineId||"نامشخص"; perM[k]=(perM[k]||0)+1; });
   const topF=Object.entries(perM).sort((a,b)=>b[1]-a[1]).slice(0,10);
-  const crew=shopCrew().map(c=>{ const mine=S.faults.filter(x=>x.rep===c.id);
+  const crew=shopCrew().map(c=>{ const mine=FA.filter(x=>x.rep===c.id);
     const done=mine.filter(x=>x.status==="fixed"&&x.fixedDate);
     const d2=done.map(x=>days(x.fixedDate,x.date)).filter(x=>x>=0);
     return {name:c.name,post:c.post||"تعمیرکار",n:mine.length,done:done.length,open:mine.length-done.length,
@@ -5314,7 +5322,8 @@ function mgYard(f,t){
   return {J,crew,rows,kinds:Object.entries(kinds).sort((a,b)=>b[1]-a[1]).slice(0,12),sheetN,
     dayN:new Set(J.map(x=>x.date)).size,span:days(t,f)+1,src:mgSrc(J)}; }
 
-function mgData(f,t){ return {f,t,batch:mgBatch(f,t),mach:mgMach(f,t),shop:mgShop(f,t),yard:mgYard(f,t),q:mgQueue(f,t)}; }
+function mgData(f,t,dm){ const D=dm||curDom();
+  return {f,t,dom:D,batch:mgBatch(f,t),mach:mgMach(f,t),shop:mgShop(f,t,D),yard:mgYard(f,t),q:mgQueue(f,t)}; }
 
 /* ---------- متن بخش‌ها ---------- */
 function mgBatchHtml(D){ const B=D.batch;
@@ -5421,7 +5430,14 @@ function mgYardHtml(D){ const Y=D.yard;
    ${duty}
    <div class="note">${esc(mgSrcLine(Y.src))} • ساعت کار کارگران محوطه در اپ اندازه‌گیری نمی‌شود؛ ستون ساعت تنها وقتی پر است که در پیامک یا برگه آمده باشد.</div>`; }
 
-const MG_SECS=[["batch","🏭 بچینگ",mgBatchHtml],["mach","🚛 ماشین‌آلات",mgMachHtml],["shop","🔧 تعمیرگاه",mgShopHtml],["yard","🧹 محوطه",mgYardHtml]];
+/* هر بخش گزارش مهر واحد خودش را دارد. گزارش مدیریت دیگر یک گزارش
+   چهاربخشی نیست: دو گزارش کامل و جداست، بدون هیچ عدد ترکیبی. */
+const MG_SECS=[["batch","🏭 بچینگ و تولید",mgBatchHtml,"prod"],
+  ["mach","🚛 ماشین‌آلات و حمل",mgMachHtml,"fleet"],
+  ["shop","🔧 تعمیرگاه",mgShopHtml,""],
+  ["yard","🧹 محوطه",mgYardHtml,"fleet"]];
+const mgSecs=d=>MG_SECS.filter(x=>!x[3]||x[3]===(d||curDom()));
+const MG_TITLE=d=>(d||curDom())==="prod"?"گزارش واحد تولید (بچینگ و بارگیری)":"گزارش واحد حمل و ماشین‌آلات";
 function mgHead(D){ const q=D.q;
   return `<div class="note">بازه: ${jal(D.f)} تا ${jal(D.t)} • تهیه ${jal(todayISO())}${ME?" • "+esc(meName()):""}</div>
    ${q.n?`<div class="note" style="color:var(--warn)">${fa(q.n)} پیامک این بازه هنوز در صف تأیید است و در هیچ عددی از این گزارش شمرده نشده${q.who.length?` (${esc(q.who.join("، "))})`:""}. اول صف تأیید را خالی کن تا گزارش کامل باشد.</div>`:""}`; }
@@ -5436,10 +5452,12 @@ function mgSpan(){ const t=todayISO();
   if(mgR==="d30") return {from:addDays(t,-29),to:t,label:"۳۰ روز اخیر"};
   if(mgR==="m0"){ const r=monthRange(0); return {from:r.from,to:t,label:r.label+" (تا امروز)"}; }
   return monthRange(-1); }
-function vMgmt(){ const sp=mgSpan(), D=mgData(sp.from,sp.to);
+function vMgmt(){ const sp=mgSpan(), CD=curDom(), D=mgData(sp.from,sp.to,CD);
   const rch=MG_RANGES.map(([k,n])=>`<button class="chip ${mgR===k?"on":""}" data-mgr="${k}">${n}</button>`).join("")
     +`<button class="chip ${mgR==="c"?"on":""}" data-mgr="c">بازه دلخواه</button>`;
-  return `<div class="card"><h3>گزارش کلی مدیریت — ${esc(sp.label)}</h3>
+  return `<div class="card"><h3>${esc(MG_TITLE(CD))} — ${esc(sp.label)} ${domTag(CD)}</h3>
+   <div class="note">این گزارش فقط ${esc(domName(CD))} است و هیچ عدد ترکیبی با واحد دیگر ندارد.
+    گزارش واحد دیگر را با عوض کردن واحد از بالای صفحه بگیرید.</div>
    <div class="chips">${rch}</div>
    ${mgR==="c"?`<div class="grid2" style="margin-top:8px"><div><label>از تاریخ</label>${jdate("mgf",mgF||sp.from)}</div>
      <div><label>تا تاریخ</label>${jdate("mgt",mgT||sp.to)}</div></div>
@@ -5448,7 +5466,7 @@ function vMgmt(){ const sp=mgSpan(), D=mgData(sp.from,sp.to);
    <div class="row" style="margin-top:9px;flex-wrap:wrap;gap:6px"><button class="ghost" id="mgHtml">خروجی HTML برای مدیر</button>
     <button class="ghost" id="mgCopy">کپی متن گزارش</button>${AI_ON()?`<button class="ghost" id="mgAi">خلاصه‌ی مدیریتی با دستیار</button>`:""}</div>
    <div class="note" id="mgMsg" style="margin-top:6px"></div></div>
-   ${MG_SECS.map(([k,n,fn])=>`<div class="card"><h3>${n}</h3>${fn(D)}</div>`).join("")}
+   ${mgSecs(CD).map(([k,n,fn])=>`<div class="card"><h3>${n}</h3>${fn(D)}</div>`).join("")}
    ${LS.get("mgAi_"+sp.from+"_"+sp.to,"")?`<div class="card"><h3>✨ خلاصه‌ی مدیریتی دستیار</h3>
      <div style="white-space:pre-wrap">${esc(LS.get("mgAi_"+sp.from+"_"+sp.to,""))}</div>
      <div class="note">این متن را دستیار از همین اعداد نوشته است؛ پیش از ارائه به مدیر یک بار بخوانش.</div></div>`:""}`; }
@@ -5456,11 +5474,11 @@ function vMgmt(){ const sp=mgSpan(), D=mgData(sp.from,sp.to);
 /* ---------- خروجی چاپی ---------- */
 /* همان چهار بخش، با قالب سازمانی و بی‌وابستگی به استایل اپ، تا روی هر
    دستگاهی باز و چاپ شود. */
-function mgHtmlDoc(f,t,label){ const D=mgData(f,t);
-  const body=MG_SECS.map(([k,n,fn])=>`<h2>${n}</h2>${fn(D)}`).join("");
+function mgHtmlDoc(f,t,label,dm){ const CD=dm||curDom(), D=mgData(f,t,CD);
+  const body=mgSecs(CD).map(([k,n,fn])=>`<h2>${n}</h2>${fn(D)}`).join("");
   const ai=LS.get("mgAi_"+f+"_"+t,"");
   return `<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
-<title>گزارش کلی مدیریت — ${esc(label||"")}</title>
+<title>${esc(MG_TITLE(CD))} — ${esc(label||"")}</title>
 <style>body{font-family:Tahoma,sans-serif;padding:18px;color:#17202b;line-height:1.7}
 h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 6px;border-inline-start:4px solid #1f6feb;padding-inline-start:8px}
 h4{font-size:13px;margin:12px 0 4px;color:#334}
@@ -5470,7 +5488,7 @@ th{background:#f1f5f9}.note{font-size:11px;color:#555;margin:5px 0}
 .kpi{border:1px solid #d6dde6;border-radius:9px;padding:7px 11px;min-width:110px;text-align:center}
 .kpi .n{font-size:17px;font-weight:700}.kpi .l{font-size:10px;color:#555}
 .scrollx{overflow-x:auto}@media print{body{padding:0}h2{break-after:avoid}table{break-inside:avoid}}</style>
-<h1>گزارش کلی مدیریت — کارخانه بتن آماده سبحان</h1>
+<h1>${esc(MG_TITLE(CD))} — کارخانه بتن آماده سبحان</h1>
 <div class="note">${esc(label||"")} • از ${jal(f)} تا ${jal(t)} • تهیه ${jal(todayISO())}${ME?" • "+esc(meName()):""}</div>
 ${mgHead(D)}
 ${ai?`<h2>خلاصه‌ی مدیریتی</h2><div style="white-space:pre-wrap;font-size:13px">${esc(ai)}</div>`:""}
@@ -13469,14 +13487,14 @@ render(); load();
   }
   function vMgmtMonth() {
     if (typeof mgData !== "function") return `<div class="card"><div class="note">سازندهٔ گزارش کلی در این نسخه بار نشده است.</div></div>`;
-    const sp = mgRange(), D = mgData(sp.from, sp.to);
-    return `<div class="card"><h3>گزارش کلی مدیریت — ${esc(sp.label)}</h3>
+    const CD = curDom(), sp = mgRange(), D = mgData(sp.from, sp.to, CD);
+    return `<div class="card"><h3>${esc(MG_TITLE(CD))} — ${esc(sp.label)} ${domTag(CD)}</h3>
       ${mgHead(D)}
-      <div class="note">چهار بخش زیر از رکوردهای خود اپ برای همین ماه ساخته شده‌اند — پیامک پرسنل، فرم‌های اپ و فایل‌های واردشده. بقیهٔ زیربخش‌های این ماژول فقط روی فایل‌های ماهانه کار می‌کنند.</div>
+      <div class="note">این گزارش فقط ${esc(domName(CD))} است و عدد ترکیبی با واحد دیگر ندارد. بخش‌های زیر از رکوردهای خود اپ برای همین ماه ساخته شده‌اند — پیامک پرسنل، فرم‌های اپ و فایل‌های واردشده. بقیهٔ زیربخش‌های این ماژول فقط روی فایل‌های ماهانه کار می‌کنند.</div>
       <div class="row" style="margin-top:9px;flex-wrap:wrap;gap:6px">
         <button class="ghost" data-mrmg="h">خروجی HTML برای مدیر</button>
         <button class="ghost" data-mrmg="t">کپی متن گزارش</button></div></div>
-      ${MG_SECS.map(([k, n, fn]) => `<div class="card"><h3>${n}</h3>${fn(D)}</div>`).join("")}`;
+      ${mgSecs(CD).map(([k, n, fn]) => `<div class="card"><h3>${n}</h3>${fn(D)}</div>`).join("")}`;
   }
 
   function vSum() {

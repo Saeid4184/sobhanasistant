@@ -86,7 +86,7 @@ ok(await g('S.sheets.find(x=>x.id==="sh1").dom==="prod"'),"برگه گزارش �
 ok(await g('S.sheets.find(x=>x.id==="sh2").dom==="fleet"'),"بارنامه کمپرسی → واحد حمل");
 ok(await g('S.sheets.find(x=>x.id==="sh3").dom==="dual"'),"فرم بارگیری بچینگ → هر دو واحد (dual)");
 ok(await g('S.sheets.find(x=>x.id==="sh4").dom==="prod"'),"اعلام خرابی روی بچینگ → واحد تولید");
-ok(await g('S.sheets.find(x=>x.id==="sh5").dom==="?"'),"خلاصه ماهانه کل کارخانه → نامشخص و فهرست‌شده");
+ok(await g('S.sheets.find(x=>x.id==="sh5").dom==="dual"'),"خلاصه ماهانه کل کارخانه → هر دو واحد (از مرحله ۶)");
 
 console.log("\n۶) نشت نکردن آمار بین دو واحد");
 ok(await g('domOnly(S.trips,"prod").length===0'),"هیچ سرویس حملی در آمار تولید نیست");
