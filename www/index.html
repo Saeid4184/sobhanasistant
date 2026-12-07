@@ -905,7 +905,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.0.62";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="1.0.63";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck"];
 const S={sheets:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -4788,8 +4788,11 @@ const OPW_CAT=[["نظافت، کارواش و کندن بتن",/نظافت|تم�
   ["شمارش، آمار و جابه‌جایی",/شمارش|[آا]مار|تحویل|جابه?\s*جا|پر\s*(?:کرد|شد)|خالی\s*(?:کرد|شد)/]];
 const opwCat=t=>{ const x=String(t||""); for(const r of OPW_CAT) if(r[1].test(x)) return r[0]; return "سایر"; };
 /* سطر یک کار: تاریخ، شیفت، دستگاه، نفر و خودِ متن اوپراتور بی دست‌کاری */
+/* دکمه‌ی اصلاح روی هر سطر گزارش: همان ویرایشگر «اصلاح رویدادها»
+   را روی همان رکورد باز می‌کند، تا لازم نباشد کاربر دنبال رکورد بگردد. */
+const edBtn=(col,id)=>`<button class="ghost" data-edrec="${col}|${esc(String(id))}" style="padding:2px 8px;min-height:0;font-size:11px">اصلاح</button>`;
 const mgWRow=x=>[jal(x.date),x.shift?esc(x.shift):"—",x.machineId?esc(mName(x.machineId)):"—",
-  esc(cName(x.by)||"—"),esc(String(x.title||"").replace(/\s+/g," "))];
+  esc(cName(x.by)||"—"),esc(String(x.title||"").replace(/\s+/g," ")),edBtn("log",x.id)];
 /* پیامک‌هایی که هنوز تأیید نشده‌اند در هیچ عددی نیستند. مدیر باید بداند
    گزارش روی چه حجمی از دادهٔ تأییدنشده نشسته، وگرنه کمبودِ عدد را به
    کارِ انجام‌نشده تعبیر می‌کند. */
@@ -4855,6 +4858,26 @@ function proNote(pr){
   if(pr.reason==="nobase") return `<div class="note" style="color:var(--bad)">${f1(pr.extra.vol||0)} م³ تولید بدون دستگاه مانده، ولی هیچ دستگاهی تولید شناخته‌شده ندارد، پس نسبتی برای تقسیم نیست و عددی ساخته نشد.</div>`;
   return `<div class="note">${f1(pr.extra.vol||0)} م³ تولیدِ بی‌دستگاه (${fa(pr.extra.n||0)} رکورد) با همان نسبتِ سهم تولید بین دستگاه‌ها تقسیم شده است (${esc(names.join("، "))}). ستون «ثبت‌شده» عدد خام است و ستون «تخصیصی» سهمی که از مغایرت افزوده شده. توقف و خرابی تقسیم نمی‌شوند مگر در تنظیمات خواسته شود.</div>`; }
 
+/* ---------- یافتن رکوردهای تکراری کار و تعمیر ----------
+   شناسه‌ی ثابت (`sr_<پیام>_<ردیف>_<جمله>`) فقط ثبت دوباره‌ی همان
+   پیام را مهار می‌کند. وقتی اوپراتور همان متن را دوباره می‌فرستد، یا
+   یک پیام تکه‌تکه به هم نچسبیده باشد، شماره‌ی پیام فرق می‌کند و دو
+   رکورد جدا ساخته می‌شود. اینجا خودِ متن مقایسه می‌شود، نه شناسه.
+
+   هیچ رکوردی خودکار حذف نمی‌شود: فقط نشان داده می‌شود تا کاربر خودش
+   تصمیم بگیرد، چون دو کارِ هم‌متن در یک روز می‌تواند واقعاً دو کار باشد. */
+function bDupKey(t){ return String(t||"")
+  .replace(/[\u200c\u200f\u200e]/g," ")
+  .replace(/[\u064a]/g,"\u06cc").replace(/[\u0643]/g,"\u06a9")
+  .replace(/^[\s:\u060c\-\u2013\u0648]+/,"")
+  .replace(/[^\u0600-\u06FFa-zA-Z0-9]/g,"")
+  .toLowerCase(); }
+function batchDups(L){ const g={};
+  (L||[]).forEach(x=>{ const k=(x.date||"")+"|"+(x.by||"")+"|"+(x.kind||"")+"|"+bDupKey(x.title);
+    if(!bDupKey(x.title)) return; (g[k]=g[k]||[]).push(x); });
+  return Object.values(g).filter(a=>a.length>1)
+    .sort((a,b)=>String(b[0].date||"").localeCompare(String(a[0].date||""))); }
+
 /* ---------- ۱) بچینگ ---------- */
 function mgBatch(f,t){
   const P=S.opprod.filter(x=>inR(x.date,f,t));
@@ -4905,7 +4928,10 @@ function mgBatch(f,t){
   Is.forEach(x=>{ if(x.by) iN[x.by]=(iN[x.by]||0)+1; });
   const wmach={}; Wk.forEach(x=>{ const k=x.machineId||"نامشخص"; wmach[k]=(wmach[k]||0)+1; });
   const dayN=new Set(P.map(x=>x.date)).size, span=days(t,f)+1;
+  const smsN=S.sms.filter(x=>inR(x.date,f,t)&&(smsKind(x)==="batch"||x.type==="batch")).length;
+  const segQ=S.smsSeg.filter(x=>x.state==="queued"&&inR(x.date,f,t)).length;
   return {P,byPlant,byPlant0,unasg:unB,pro:prB,ops,St,Ft,cause,reps,repN,Wk,Is,
+    smsN,segQ,dups:batchDups(Wk.concat(Is)),
     wcat:Object.entries(wcat).sort((a,b)=>b[1]-a[1]),
     wby:Object.values(wby).map(o=>Object.assign(o,{dayN:o.days.size})).sort((a,b)=>b.n-a.n),
     wmach:Object.entries(wmach).sort((a,b)=>b[1]-a[1]),dayN,span,
@@ -5012,15 +5038,22 @@ function mgBatchHtml(D){ const B=D.batch;
      ${B.wby.length>1?tbl(["اوپراتور","روز دارای کار","تعداد کار"],B.wby.map(o=>[esc(o.name),fa(o.dayN),fa(o.n)])):""}
      ${B.wmach.length>1?tbl(["دستگاه","تعداد کار"],B.wmach.map(([k,v])=>[k==="نامشخص"?"نامشخص":esc(mName(k)),fa(v)])):""}
      <h4>شرح کارهای انجام‌شده</h4>
-     ${tbl(["تاریخ","شیفت","دستگاه","اوپراتور","کار انجام‌شده"],B.Wk.map(mgWRow))}
+     ${tbl(["تاریخ","شیفت","دستگاه","اوپراتور","کار انجام‌شده",""],B.Wk.map(mgWRow))}
      <div class="note">متن هر سطر عیناً همان است که اوپراتور در پیامک پایان شیفت نوشته؛ دست‌کاری و خلاصه نشده.</div>`
     :'<div class="note">در این بازه کار و تعمیری از اوپراتورهای بچینگ ثبت نشده است.</div>'}
    ${B.Is.length?`<h4 style="color:var(--warn)">عیب‌های اعلام‌شده که انجام نشده (${fa(B.Is.length)} مورد)</h4>
-     ${tbl(["تاریخ","شیفت","دستگاه","اعلام‌کننده","عیب اعلام‌شده"],B.Is.map(mgWRow))}
+     ${tbl(["تاریخ","شیفت","دستگاه","اعلام‌کننده","عیب اعلام‌شده",""],B.Is.map(mgWRow))}
      <div class="note">اینها را اوپراتور اعلام کرده ولی کارِ انجام‌شده نیست. پروندهٔ رسمی تعمیر از آنها ساخته نشده؛ ثبت در آلکا و تعیین تکلیفشان بر عهدهٔ کاربر است.</div>`:""}
    ${Object.keys(B.cause).length?`<h4>علت توقف بچینگ</h4>${tbl(["علت","دقیقه"],
      Object.entries(B.cause).sort((a,b)=>b[1]-a[1]).map(([k,v])=>[esc(k),fa(Math.round(v))]))}`:""}
-   <div class="note">${esc(mgSrcLine(B.src))}</div>`; }
+   ${/* این خط پیش از این فقط «منبع داده: ۴۰ از پیامک پرسنل» می‌نوشت و زیر جدول
+        کارها می‌نشست، پس طوری خوانده می‌شد که انگار ۴۰ کار باید در جدول باشد.
+        عدد ۴۰ شمار رکوردهای تولید بود، نه کارها و نه تعداد پیامک. حالا هر سه
+        دسته جدا و با نام خودشان شمرده می‌شوند. */""}
+   <div class="note">رکورد تولید: ${fa(B.P.length)} مورد — ${esc(mgSrcTxt(B.src))}</div>
+   <div class="note">کار و تعمیر اوپراتور: ${fa(B.Wk.length)} رکورد${B.Wk.length?` — ${esc(mgSrcTxt(mgSrc(B.Wk)))}`:""} • عیب اعلام‌شده: ${fa(B.Is.length)} رکورد</div>
+   <div class="note">پیامک بچینگ در این بازه: ${fa(B.smsN)} پیام${B.segQ?` • ${bad(fa(B.segQ)+" قطعه در صف تأیید",true)} که هنوز به رکورد تبدیل نشده‌اند`:""}</div>
+   ${B.dups.length?`<div class="note" style="color:var(--warn)">${fa(B.dups.length)} گروه رکورد تکراری در کارها و عیب‌ها دیده شد. در «اصلاح رویدادها» با دکمه‌ی «یافتن تکراری‌های بچینگ» قابل ادغام است.</div>`:""}`; }
 
 function mgMachHtml(D){ const M=D.mach;
   if(!M.A.length) return mgNone("ماشین‌آلات در اپ وارد نشده‌اند.");
@@ -5463,19 +5496,52 @@ async function syncProdDay(d){const O=S.opprod.filter(x=>x.date===d&&+x.volume>0
   if(ch) await save("prod",n);}
 
 /* ---------- اصلاح رویدادهای ثبت‌شده: ویرایش یا حذف هر رکورد ---------- */
-let edCol="faults", edQ="";
+let edCol="faults", edQ="", edF="", edT="", edDup=false, edN=60;
 const ED_COLS={faults:"خرابی‌ها",sms:"پیامک‌ها",fuel:"سوخت‌گیری",trips:"سرویس‌ها",stops:"توقف تولید",opprod:"تولید اوپراتور",prod:"تولید روزانه",pumpjobs:"پمپاژ",washes:"شستشو",jobs:"کار محوطه",att:"حضور و غیاب",parts:"قطعات",returns:"بتن برگشتی",scores:"کسری کارکرد",log:"سابقه‌ی دستگاه",incidents:"حوادث",receipts:"ورود مصالح",counts:"شمارش مواد",silos:"سیلو",tasks:"کارها"};
 const ED_LBL={date:"تاریخ",machineId:"دستگاه",pumpId:"پمپ",tractorId:"کشنده",contactId:"شخص",by:"انجام‌دهنده",title:"عنوان",notes:"توضیح",note:"توضیح",desc:"شرح",status:"وضعیت",downH:"ساعت توقف / خواب",minutes:"مدت (دقیقه)",min:"مدت (دقیقه)",dur:"مدت (دقیقه)",liters:"لیتر",cost:"هزینه (تومان)",volume:"حجم (م³)",tons:"تناژ",m3:"متراژ (م³)",kind:"نوع",type:"نوع",cause:"علت",cat:"دسته",site:"مقصد / مبدأ",material:"نوع بار",driver:"راننده",station:"جایگاه",fromT:"از ساعت",toT:"تا ساعت",atT:"ساعت اعلام‌شده در متن",shift:"شیفت",shiftFix:"شیفت تأییدشده",volFix:"متراژ تأییدشده (م³)",tonsFix:"تناژ تأییدشده (تن)",grade:"عیار",qty:"تعداد / مقدار",price:"قیمت واحد",name:"نام",customer:"پروژه",section:"مقطع",hours:"ساعت کار",body:"متن پیام",fixedDate:"تاریخ رفع",usage:"کارکرد",reject:"برگشتی (م³)",downtime:"توقف (دقیقه)",silo:"سیلو",norm:"نُرم",done:"انجام‌شده",stopped:"باعث توقف شد",sleep:"اعلام خواب",tDepart:"زمان حرکت",tArrive:"زمان رسیدن",tUnload:"پایان تخلیه",tReturn:"زمان برگشت",n:"تعداد سرویس",rdate:"تاریخ گزارش",time:"ساعت",fate:"سرنوشت",workers:"کارگران",minus:"امتیاز منفی",km:"کیلومتر",att:"نوع مرخصی",area:"محل",supplier:"تأمین‌کننده",quality:"کیفیت",due:"موعد",priority:"اولویت",pump:"نام پمپ",stage:"مرحله"};
 const ED_SKIP=["id","u","photos","made","rev","days","ts","ai","auto","edited","noAuto","linked","phone","src","autoNote","merged","taskId","gpsDest","rejAuto","fuel","created","rot","gpsKm","gpsStop","gpsFuelMin","late","interval","usageInterval"];
 const ED_DATES=["date","rdate","fixedDate","due"];
 const edSummary=r=>[r.title||r.name||r.customer||r.site||(r.body?String(r.body).replace(/\s+/g," ").slice(0,50):"")||r.type||r.status||"",r.machineId?mName(r.machineId):"",r.contactId?cName(r.contactId):"",+r.downH?fa(r.downH)+" ساعت توقف":"",+(r.minutes||r.min)?fa(r.minutes||r.min)+" دقیقه":"",+r.volume?f1(r.volume)+" م³":"",+r.m3?f1(r.m3)+" م³":"",+r.tons?f1(r.tons)+" تن":"",+r.liters?fa(r.liters)+" لیتر":""].filter(Boolean).join(" • ");
-function vEdit(){ const L=[...(S[edCol]||[])].sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))).filter(r=>!edQ||edSummary(r).includes(edQ)||(r.date&&jal(r.date).includes(edQ))).slice(0,60);
+/* ویرایشگر رکوردها: بازه‌ی تاریخ، جستجو، و کارت تکراری‌های بچینگ.
+   هر سطر هر گزارشی دکمه‌ی «اصلاح» دارد که همین ویرایشگر را روی همان
+   رکورد باز می‌کند؛ این صفحه برای وقتی است که کاربر می‌خواهد چند رکورد را
+   پشت سر هم درست کند. */
+function vEdit(){
+  const all=[...(S[edCol]||[])].sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))
+    .filter(r=>(!edF||!r.date||r.date>=edF)&&(!edT||!r.date||r.date<=edT))
+    .filter(r=>!edQ||edSummary(r).includes(edQ)||(r.date&&jal(r.date).includes(edQ)));
+  const L=all.slice(0,edN);
+  const DUP=edDup?batchDups(S.log.filter(x=>(x.kind==="oprepair"||x.kind==="opissue")&&(!edF||x.date>=edF)&&(!edT||x.date<=edT))):[];
   return `<div class="card"><h3>اصلاح رویدادهای ثبت‌شده</h3><div class="note">هر چیزی که اشتباه ثبت شده اینجا پیدا می‌شود. ویرایش و حذف، هر دو با دکمه‌ی «برگشت» قابل بازگشت‌اند.</div>
    <div class="grid2"><div><label>بخش</label><select id="edc">${Object.entries(ED_COLS).map(([k,v])=>`<option value="${k}" ${k===edCol?"selected":""}>${v} (${fa((S[k]||[]).length)})</option>`).join("")}</select></div>
    <div><label>جستجو: دستگاه، شخص یا عنوان</label><input id="edq" value="${esc(edQ)}"></div></div>
-   <div class="row" style="margin-top:8px"><button class="primary" id="edGo">نمایش</button></div></div>
-  <div class="card"><h3>${ED_COLS[edCol]} — ${fa(L.length)} مورد${(S[edCol]||[]).length>L.length&&!edQ?" آخر":""}</h3>${L.length?L.map(r=>`<div class="item"><div class="t">${esc(edSummary(r)||"—")}</div><div class="m">${r.date?jal(r.date):""}${r.status?" • "+esc(String(r.status)):""}</div>
-    <div class="row" style="margin-top:6px"><button class="primary" data-edrec="${edCol}|${esc(String(r.id))}">ویرایش</button><button class="danger" data-eddel="${edCol}|${esc(String(r.id))}">حذف</button></div></div>`).join(""):'<div class="empty">رکوردی پیدا نشد.</div>'}</div>`; }
+   <div class="grid2" style="margin-top:6px"><div><label>از تاریخ</label>${jdate("edfd",edF)}</div><div><label>تا تاریخ</label>${jdate("edtd",edT)}</div></div>
+   <div class="row" style="margin-top:8px"><button class="primary" id="edGo">نمایش</button>
+    <button class="ghost" id="edMon">ماه گذشته</button>
+    <button class="ghost" id="edClr">برداشتن فیلتر</button>
+    <button class="ghost" id="edDupBtn">یافتن تکراری‌های بچینگ</button></div></div>
+  ${edDup?`<div class="card"><h3>تکراری‌های کار و تعمیر بچینگ${DUP.length?`<span class="tag">${fa(DUP.length)} گروه</span>`:""}</h3>
+   <div class="note">متنِ یکسان در یک روز و از یک نفر. فاصله، نیم‌فاصله و «و»ی اول جمله نادیده گرفته می‌شود، پس «تعویض یاتاقان نوار شیب‌دار B» و «تعویض یاتاقان نوارشیب دار B» یکی شمرده می‌شوند.
+   هیچ چیز خودکار حذف نمی‌شود — ممکن است دو کارِ هم‌متن در یک روز واقعاً دو کار باشد. خودت نگاه کن و نگه‌دار را انتخاب کن.</div>
+   ${DUP.length?DUP.map((g,gi)=>`<div class="item"><div class="t">${esc(String(g[0].title||"").replace(/\s+/g," ").slice(0,150))}</div>
+     <div class="m">${jal(g[0].date)} • ${esc(cName(g[0].by)||"نامشخص")} • ${fa(g.length)} رکورد • دستگاه: ${esc([...new Set(g.map(x=>x.machineId?mName(x.machineId):"نامشخص"))].join("، "))}</div>
+     <div class="row" style="margin-top:6px;flex-wrap:wrap;gap:6px">${g.map(x=>`<button class="ghost" data-edrec="log|${esc(String(x.id))}" style="padding:3px 9px;min-height:0;font-size:11px">${esc(x.machineId?mName(x.machineId):"نامشخص")}</button>`).join("")}
+      <button class="danger" data-dupmg="${gi}" style="padding:3px 9px;min-height:0;font-size:11px">نگه‌داشتن یکی، حذف ${fa(g.length-1)} تای دیگر</button></div></div>`).join("")
+    :'<div class="empty">در این بازه رکورد تکراری پیدا نشد.</div>'}</div>`:""}
+  <div class="card"><h3>${ED_COLS[edCol]} — ${fa(L.length)} مورد${all.length>L.length?` از ${fa(all.length)}`:""}</h3>${L.length?L.map(r=>`<div class="item"><div class="t">${esc(edSummary(r)||"—")}</div><div class="m">${r.date?jal(r.date):""}${r.status?" • "+esc(String(r.status)):""}${r.kind?" • "+esc(String(r.kind)):""}</div>
+    <div class="row" style="margin-top:6px"><button class="primary" data-edrec="${edCol}|${esc(String(r.id))}">ویرایش</button><button class="danger" data-eddel="${edCol}|${esc(String(r.id))}">حذف</button></div></div>`).join(""):'<div class="empty">رکوردی پیدا نشد.</div>'}
+   ${all.length>L.length?`<div class="row" style="margin-top:8px"><button class="ghost" id="edMore">نمایش ${fa(Math.min(60,all.length-L.length))} مورد بیشتر</button></div>`:""}</div>`; }
+/* ادغام یک گروه تکراری: قدیمی‌ترین رکورد می‌ماند و اگر دستگاهش خالی
+   باشد دستگاهِ رکوردهای دیگر را می‌گیرد. بقیه حذف می‌شوند و با «برگشت» برمی‌گردند. */
+async function dupMerge(gi){
+  const D=batchDups(S.log.filter(x=>(x.kind==="oprepair"||x.kind==="opissue")&&(!edF||x.date>=edF)&&(!edT||x.date<=edT)));
+  const g=D[+gi]; if(!g) return;
+  if(!confirm(`از این ${fa(g.length)} رکورد یکی می‌ماند و ${fa(g.length-1)} تای دیگر حذف می‌شود. ادامه؟`)) return;
+  const keep=[...g].sort((a,b)=>String(a.id).localeCompare(String(b.id)))[0];
+  const mid=keep.machineId||(g.find(x=>x.machineId)||{}).machineId||"";
+  if(mid!==keep.machineId) await save("log",Object.assign({},keep,{machineId:mid}));
+  for(const x of g) if(x.id!==keep.id) await del("log",x.id);
+  render(); }
 function edKeys(r){ return Object.keys(r).filter(k=>!ED_SKIP.includes(k)&&(r[k]===null||["string","number","boolean"].includes(typeof r[k]))); }
 function edModal(col,id){ const r=(S[col]||[]).find(x=>String(x.id)===String(id)); if(!r) return alert("این رکورد دیگر وجود ندارد.");
   const fld=k=>{ const v=r[k], L=ED_LBL[k]||k, eid="edf_"+k;
@@ -6188,6 +6254,7 @@ function bfData(ym){
   D.sms=S.sms.filter(x=>inR(x.date,f,t)&&(smsKind(x)==="batch"||x.type==="batch"))
     .sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0));
   D.queued=S.smsSeg.filter(x=>x.state==="queued"&&inR(x.date,f,t)).length;
+  D.dups=batchDups(D.work.concat(D.issue));
 
   /* ---- بتن برگشتی و سیمان ---- */
   D.ret=S.returns.filter(x=>inR(x.date,f,t));
@@ -6198,13 +6265,15 @@ function bfData(ym){
   if(D.gap) D.warn.push(`خلاصه‌ی کل ماه ${f1(D.monthTotal)} م³ است ولی جمع ردیف‌ها ${f1(D.monthTotal-D.gap)} م³ — ${f1(D.gap)} م³ اختلاف که در تقسیم نسبتی لحاظ شد.`);
   if(D.monthN>1) D.warn.push(`برای این ماه ${fa(D.monthN)} برگه‌ی «خلاصه‌ی کل ماه» ثبت شده و اعدادشان جمع شده‌اند؛ یکی را حذف کن.`);
   if(D.queued) D.warn.push(`${fa(D.queued)} قطعه‌ی پیامک در صف تأیید مانده و در آمار نیامده است.`);
+  if(D.dups.length) D.warn.push(`${fa(D.dups.length)} گروه رکورد تکراری (روی هم ${fa(sumBy(D.dups,g=>g.length-1))} رکورد اضافه) در کارها و عیب‌ها دیده شد؛ در «اصلاح رویدادها» قابل ادغام است.`);
   if(D.un.vol>0&&!D.pro.ok&&D.pro.reason==="nobase") D.warn.push(`${f1(D.un.vol)} م³ تولید بی‌دستگاه مانده و هیچ دستگاهی تولید شناخته‌شده ندارد؛ نسبتی برای تقسیم نیست.`);
   if(D.open.length) D.warn.push(`${fa(D.open.length)} پرونده‌ی خرابی بچینگ در این ماه باز مانده است.`);
   if(D.issue.length) D.warn.push(`${fa(D.issue.length)} عیب را اوپراتورها اعلام کرده‌اند که نتیجه‌ی عملیاتی ندارد.`);
   return D; }
 
 const BF_SRC={daily:"ثبت روزانه (پیامک و فرم بارگیری)",month:"فرم ماهانه‌ی دستی",none:"بدون داده"};
-function bfBody(D,ai){
+function bfBody(D,ai,ed){
+  const EB=(c,i)=>ed?edBtn(c,i):"";
   const kpi=(l,v,s)=>`<div class="kpi"><div class="n">${v}</div><div class="l">${l}${s?`<br><span style="opacity:.75">${s}</span>`:""}</div></div>`;
   const pSum=D.pro.ok?sumBy(D.pro.rows,x=>x.vol):sumBy(D.rows,x=>x.vol);
   return `
@@ -6258,12 +6327,12 @@ function bfBody(D,ai){
    ${tbl(["نوع کار","تعداد"],D.wcat.map(([k,v])=>[esc(k),fa(v)]))}
    ${D.wby.length?tbl(["اوپراتور","تعداد"],D.wby.map(([k,v])=>[esc(cName(k)||"نامشخص"),fa(v)])):""}
    ${D.wmach.length?tbl(["دستگاه","تعداد"],D.wmach.map(([k,v])=>[k?esc(mName(k)):"نامشخص",fa(v)])):""}
-   ${tbl(["تاریخ","شیفت","دستگاه","اوپراتور","شرح کار"],D.work.slice(0,120).map(x=>[jal(x.date),esc(x.shift||"—"),x.machineId?esc(mName(x.machineId)):"نامشخص",esc(cName(x.by)||"نامشخص"),esc(x.title)]))}
+   ${tbl(["تاریخ","شیفت","دستگاه","اوپراتور","شرح کار",ed?"اصلاح":""],D.work.slice(0,120).map(x=>[jal(x.date),esc(x.shift||"—"),x.machineId?esc(mName(x.machineId)):"نامشخص",esc(cName(x.by)||"نامشخص"),esc(x.title),EB("log",x.id)]))}
    ${D.work.length>120?`<div class="m">${fa(D.work.length-120)} مورد دیگر در این ماه ثبت شده است.</div>`:""}</div>`:""}
 
   ${D.issue.length?`<div class="card"><h3>عیب‌های اعلام‌شده که انجام نشده (${fa(D.issue.length)})</h3>
    <div class="note">اعلام اوپراتور هنوز درخواست تعمیر نیست؛ ثبت رسمی در آلکا کار شماست. اینها باید تعیین تکلیف شوند.</div>
-   ${tbl(["تاریخ","شیفت","دستگاه","اوپراتور","شرح عیب"],D.issue.map(x=>[jal(x.date),esc(x.shift||"—"),x.machineId?esc(mName(x.machineId)):"نامشخص",esc(cName(x.by)||"نامشخص"),esc(x.title)]))}</div>`:""}
+   ${tbl(["تاریخ","شیفت","دستگاه","اوپراتور","شرح عیب",ed?"اصلاح":""],D.issue.map(x=>[jal(x.date),esc(x.shift||"—"),x.machineId?esc(mName(x.machineId)):"نامشخص",esc(cName(x.by)||"نامشخص"),esc(x.title),EB("log",x.id)]))}</div>`:""}
 
   ${D.faults.length?`<div class="card"><h3>خرابی‌های بچینگ (${fa(D.faults.length)})</h3>
    ${tbl(["تاریخ","دستگاه","شرح","علت","خواب (ساعت)","وضعیت","آلکا"],D.faults.map(x=>[jal(x.date),x.machineId?esc(mName(x.machineId)):"—",esc(x.title||"—"),esc(x.cause||"—"),x.downH?f1(x.downH):"—",x.status==="fixed"?"رفع شد":`<span style="color:var(--bad)">باز</span>`,esc(x.alka||"—")]))}
@@ -6280,9 +6349,9 @@ function bfBody(D,ai){
 
   ${D.sms.length?`<div class="card"><h3>پیامک‌های دریافتی بچینگ (${fa(D.sms.length)})</h3>
    <div class="note">متن خام همان‌طور که رسیده. ستون وضعیت نشان می‌دهد پیام به رکورد تبدیل شده یا در صف تأیید مانده است.</div>
-   ${tbl(["تاریخ","ساعت","فرستنده","وضعیت","متن پیام"],D.sms.map(x=>[jal(x.date),esc(x.time||"—"),esc(x.driver||x.phone||"ناشناس"),
+   ${tbl(["تاریخ","ساعت","فرستنده","وضعیت","متن پیام",ed?"اصلاح":""],D.sms.map(x=>[jal(x.date),esc(x.time||"—"),esc(x.driver||x.phone||"ناشناس"),
      x.status==="done"?"ثبت شد":x.status==="new"?`<span style="color:var(--warn)">ثبت نشده</span>`:esc(x.status||"—"),
-     `<div style="white-space:pre-wrap">${esc(String(x.body||"").slice(0,700))}</div>`]))}</div>`
+     `<div style="white-space:pre-wrap">${esc(String(x.body||"").slice(0,700))}</div>`,EB("sms",x.id)]))}</div>`
    :'<div class="card"><h3>پیامک‌های دریافتی بچینگ</h3><div class="empty">در این ماه پیامکی از اوپراتورهای بچینگ ثبت نشده است.</div></div>'}
 
   ${ai?`<div class="card"><h3>✨ خلاصه‌ی مدیریتی</h3><div class="note" style="white-space:pre-wrap">${esc(ai)}</div></div>`:""}`; }
@@ -6292,7 +6361,7 @@ function vBatchFull(){ const ym=bfYM(), D=bfData(ym), has=new Set(S.msum.map(x=>
    <div class="chips">${bfMonths(14).map(y=>`<button class="chip ${y===ym?"on":""}" data-bfym="${esc(y)}">${ymLabel(y)}${has.has(y)?" •":""}</button>`).join("")}</div>
    <div class="row" style="margin-top:8px"><button class="primary" id="bfOut">خروجی HTML گزارش</button>${LS.get("cfg",{}).url?`<button class="ghost" id="bfAi">✨ خلاصه‌ی مدیریتی با دستیار</button>`:""}</div>
    <div class="note">نقطه‌ی کنار نام ماه یعنی برای آن ماه فرم ماهانه‌ی دستی ثبت شده است.</div></div>
-   ${bfBody(D,LS.get("bfAi_"+ym,""))}`; }
+   ${bfBody(D,LS.get("bfAi_"+ym,""),true)}`; }
 
 async function bfShare(){ const ym=bfYM(), D=bfData(ym);
   const html=`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>گزارش جامع بچینگ ${ymLabel(ym)}</title>
@@ -7734,7 +7803,12 @@ document.addEventListener("click",async e=>{
   if(b.id==="addRet"){ const o={id:uid(),date:gv("rtd")||todayISO(),site:gv("rts"),volume:+toEn(gv("rtv"))||0,cause:gv("rtc"),machineId:gv("rtm"),fate:gv("rtf"),notes:gv("rtn")};
     if(!(o.volume>0)) return alert("حجم برگشتی را وارد کنید."); await save("returns",o); await syncProdDay(o.date); return; }
   if(b.dataset.rtdel){ const x=S.returns.find(r=>r.id===b.dataset.rtdel); if(!x||!confirm("این مورد حذف شود؟")) return; await del("returns",x.id); await syncProdDay(x.date); return; }
-  if(b.id==="edGo"){ edCol=gv("edc"); edQ=gv("edq").trim(); render(); return; }
+  if(b.id==="edGo"){ edCol=gv("edc"); edQ=gv("edq").trim(); edF=gv("edfd")||""; edT=gv("edtd")||""; edN=60; render(); return; }
+  if(b.id==="edMon"){ const r=monthRange(-1); edF=r.from; edT=r.to; edN=60; render(); return; }
+  if(b.id==="edClr"){ edF=""; edT=""; edQ=""; edN=60; render(); return; }
+  if(b.id==="edDupBtn"){ edDup=!edDup; render(); return; }
+  if(b.id==="edMore"){ edN+=60; render(); return; }
+  if(b.dataset.dupmg){ await dupMerge(b.dataset.dupmg); return; }
   if(b.dataset.edrec){ const [c,i]=b.dataset.edrec.split("|"); edModal(c,i); return; }
   if(b.dataset.edsave){ const [c,i]=b.dataset.edsave.split("|"); await edSave(c,i); return; }
   if(b.dataset.eddel){ const [c,i]=b.dataset.eddel.split("|"), r=(S[c]||[]).find(x=>String(x.id)===i); if(!r||!confirm("این رکورد حذف شود؟")) return; await del(c,r.id); if(c==="opprod"||c==="returns") await syncProdDay(r.date); return; }
@@ -12639,8 +12713,26 @@ render(); load();
         plant: x.machineId ? mName(x.machineId) : "نامشخص",
         shift: x.shift || "", m3: +x.volume || 0, tons: +x.tons || 0,
         grade: clean(x.grade), customer: (x.custs || []).join("، "),
-        loads: +x.loads || 0, stopMin: 0, cause: "", repairs: clean(x.repText)
+        loads: +x.loads || 0, stopMin: 0, cause: "", repairs: clean(x.repText),
+        _ids: [x.id]
       }));
+      /* کار و تعمیری که خودِ اوپراتور کرده، در رکورد تولید نمی‌نشیند: پیامک
+         هیچ‌وقت `repText` را پر نمی‌کند و هر کار یک رکورد جدا در سابقهٔ
+         دستگاه است (`log` با `kind:"oprepair"`). تا امروز این ستون همیشه
+         خالی می‌ماند، پس وزن ۱۲ از ۱۰۰ نمرهٔ اوپراتور همیشه صفر می‌شد و
+         تعمیرات در نمره لحاظ نمی‌شد. همان ایرادی که در گزارش کلی مدیریت
+         (نسخهٔ ۱.۰.۶۱) رفع شد، اینجا رفع‌نشده مانده بود. */
+      const wlog = (S.log || []).filter(x => x.kind === "oprepair" && ymOfIso(x.date) === ym);
+      for (const w of wlog) {
+        const who = nameOf(w.by) || "نامشخص", pl = w.machineId ? mName(w.machineId) : "";
+        let tgt = f.filter(y => y.date === w.date && y.op === who && (!pl || y.plant === pl))[0]
+               || f.filter(y => y.date === w.date && y.op === who)[0];
+        if (!tgt) { tgt = { date: w.date, op: who, plant: pl || "نامشخص", shift: w.shift || "",
+          m3: 0, tons: 0, grade: "", customer: "", loads: 0, stopMin: 0, cause: "", repairs: "", _ids: [] };
+          f.push(tgt); }
+        tgt.repairs = tgt.repairs ? tgt.repairs + "\n" + clean(w.title) : clean(w.title);
+        tgt._ids.push(w.id);
+      }
       /* توقف‌های بچینگ از رکورد توقف تولید خوانده می‌شود، نه از گزارش شیفت،
          چون توقف همان‌جا با علتش ثبت شده است. */
       const st = (S.stops || []).filter(x => ymOfIso(x.date) === ym && ((x.sec || "") === "batch" || /بچینگ/.test(x.cat || "")));
@@ -12653,7 +12745,7 @@ render(); load();
         if (!tgt.length) tgt = f.filter(y => y.date === z.date);
         if (tgt.length) { const per = min / tgt.length;
           for (const y of tgt) { y.stopMin += per; if (!y.cause) y.cause = cz; } }
-        else f.push({ date: z.date, op: "نامشخص", plant: z.machineId ? mName(z.machineId) : "نامشخص", shift: "", m3: 0, tons: 0, grade: "", customer: "", loads: 0, stopMin: min, cause: cz, repairs: "" });
+        else f.push({ date: z.date, op: "نامشخص", plant: z.machineId ? mName(z.machineId) : "نامشخص", shift: "", m3: 0, tons: 0, grade: "", customer: "", loads: 0, stopMin: min, cause: cz, repairs: "", _ids: [z.id] });
       }
       if (f.length) { bt = f; R.have.batch = "app"; }
     }
