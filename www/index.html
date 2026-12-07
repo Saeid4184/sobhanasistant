@@ -2813,6 +2813,19 @@ function smsRecord(id,ts,phone,body,cGiven){const c=cGiven||contactOf(phone), d=
     fuel:!!r.fuel,liters:r.liters||null,fromT:r.fromT||"",toT:r.toT||"",atT:r.atT||"",cost:r.cost||0,station:r.station||"",card:r.card||"",n:r.n||0,tons:r.tons||0,att:r.att||"",km:r.km||0,sleep:!!r.sleep,
     rdate:r.rdate&&r.rdate!==day?r.rdate:"",status:"new",ai:false};}
 const smsSec=x=>x&&x.machineId?secOf(x.machineId):(x&&x.type==="batch"?"batch":"other");
+/* ===== مرز واحد روی مسیر پیامک (مرحله ۳) =====
+   پیامک اوپراتور هرگز رکورد ناوگان نمی‌سازد و پیامک راننده هرگز رکورد
+   تولید. نوعی که در این نقشه نیامده به هر دو واحد می‌خورد و مرزش از روی
+   دستگاهِ خودِ گزارش تعیین می‌شود (خرابی و توقف روی هر دستگاهی ممکن است). */
+const SMS_KIND_DOM={batch:"prod",trip:"fleet",service:"fleet",haul:"fleet",wash:"fleet",fuel:"fleet"};
+const smsDom=x=>(x&&x.dom&&x.dom!=="?")?x.dom:(domOfCon(x&&x.contactId)||domOfPhone((x&&(x.phone||x.from))||""));
+function smsDomClash(kind,x){
+  const sd=smsDom(x); if(!sd) return "";
+  const kd=SMS_KIND_DOM[kind]||"";
+  if(kd&&kd!==sd) return `فرستنده این پیام در ${domName(sd)} است ولی گزارش از نوع ${domName(kd)} خوانده شد.`;
+  const md=x.machineId?domOfMach(x.machineId):"";
+  if(md&&md!==sd) return `فرستنده این پیام در ${domName(sd)} است ولی دستگاه گزارش (${mName(x.machineId)}) در ${domName(md)} است.`;
+  return ""; }
 const smsKind=x=>x.type==="batch"?"batch":x.cause==="سوخت‌گیری"?"fuel":["fault","incident","ready","service","svcdue","km","att","need","wash","trip","job"].includes(x.type)?x.type:x.type==="stop"?"stopnote":(x.type==="report"&&isBatchSms(x))?"batch":"";
 /* پیام‌های جدید را خودکار به گزارش تبدیل می‌کند؛ هر کدام با «لغو ثبت» برمی‌گردد */
 async function smsAutoRun(ids){ if(!LS.get("smsAuto",true)) return 0; let n=0;
@@ -3704,7 +3717,15 @@ async function smsConvert(kind,x,quiet,col){
   col=col||"sms";                                      // قطعه‌های یک پیامک در smsSeg ثبت می‌شوند، نه در sms
   x=Object.assign({},x,{date:x.rdate||x.date});       // گزارش به روزی ثبت می‌شود که در متن آمده
   const say=m=>{ if(!quiet) alert(m); }, made=[], rev=[], days_=[];
-  const mk=async(col,o)=>{ if(o&&o.machineId&&!o.sec) o.sec=secOf(o.machineId); await save(col,o); made.push([col,o.id]); };
+  /* محافظ دوم: حتی اگر نوع گزارش از فیلتر بالا رد شود، رکوردی که به واحد
+     دیگر تعلق دارد از دل یک پیامک ساخته نمی‌شود. */
+  const SD0=smsDom(x);
+  const mk=async(col,o)=>{ if(o&&o.machineId&&!o.sec) o.sec=secOf(o.machineId);
+    domStamp(col,o);
+    const cd=COL_DOM[col];
+    if(SD0&&(cd==="prod"||cd==="fleet")&&cd!==SD0){ console.warn("رکورد واحد دیگر از پیامک ساخته نشد:",col,o.id); return; }
+    if(SD0&&o.dom&&o.dom!=="?"&&o.dom!==SD0&&(cd==="mach"||cd==="prod"||cd==="fleet")){ console.warn("رکورد واحد دیگر از پیامک ساخته نشد:",col,o.id); return; }
+    await save(col,o); made.push([col,o.id]); };
   const ch=async(col,old,nw)=>{ rev.push([col,JSON.parse(JSON.stringify(old))]); await save(col,nw); };
   const done=async(note,linked)=>{ await save(col,Object.assign({},(S[col]||[]).find(y=>y.id===x.id)||x,{status:"done",made,rev,days:days_,autoNote:note,auto:!!quiet,linked:linked||""})); say(note); return true; };
   const needM=()=>{ if(x.machineId) return true; say("اول دستگاه را از فهرست «دستگاه —» همین کارت انتخاب کن."); return false; };
@@ -3713,6 +3734,14 @@ async function smsConvert(kind,x,quiet,col){
   const title=x.title||x.summary||smsTitle(x.body);
   const note=`گزارش پیامکی ${who} (${jal(x.date)} ${faNum(x.time||"")}): ${x.body}`+(x.unote?`\nیادداشت دستی: ${x.unote}`:"");
   if(kind==="ok"){ await save(col,Object.assign({},x,{status:"archived",state:col==="smsSeg"?"ignored":undefined})); return true; }
+  /* مرز دو واحد: اگر نوع گزارش یا دستگاهش با واحد فرستنده نخواند، هیچ
+     رکوردی ساخته نمی‌شود و قطعه در صف تأیید می‌ماند. حدس زدن اینجا یعنی
+     آمار یک واحد به واحد دیگر نشت کند. */
+  { const clash=smsDomClash(kind,x);
+    if(clash){ say(clash+"\nبرای جلوگیری از قاطی شدن آمار دو واحد، چیزی ثبت نشد. در «اصلاح دستی» فرستنده یا دستگاه را درست کنید.");
+      await save(col,Object.assign({},(S[col]||[]).find(y=>y.id===x.id)||x,
+        {status:"new",state:col==="smsSeg"?"queued":undefined,domClash:clash}));
+      return false; } }
   if(kind==="stopnote"){ if(!(+x.minutes>0)){ say("مدت توقف در متن پیام نیامده است. «اصلاح دستی و دقیق‌تر کردن این گزارش» را باز کن و مدت توقف را بنویس."); return false; } return done(`${fa(x.minutes)} دقیقه توقف (${x.cause||"سایر"}) در گزارش توقف‌های ${who} حساب شد.`); }
   if(kind==="batch"){ if(!needC()) return false; const segs=bParse(x); let nv=0, na=0, nr=0, ni=0; if(!segs.length) return false;
     const own=S.contacts.find(k=>k.id===x.contactId), ownM=own&&(S.machines.find(q=>q.id===own.machineId)||{}).type==="بچینگ"?own.machineId:"";
@@ -5457,7 +5486,11 @@ const tbl=(head,rows)=>`<div class="scrollx"><table><tr>${head.map(h=>`<th>${h}<
 const bad=(x,on)=>on?`<span style="color:var(--bad);font-weight:700">${x}</span>`:x;
 
 /* ---------- استثناها، جاافتادگی و خلاصه‌ی صبحگاهی ---------- */
-/* ---------- مغایرت روز: تولید بچینگ در برابر سرویس میکسر و پمپاژ ---------- */
+/* ---------- مقایسه بین دو واحد ----------
+   تولید بچینگ (واحد تولید) در برابر سرویس میکسر و پمپاژ (واحد حمل).
+   این مقایسه عمداً به هیچ‌کدام از دو واحد تعلق ندارد و در هشدار، شاخص و
+   نمره‌ی هیچ واحدی وارد نمی‌شود؛ فقط در کارت «مقایسه بین واحدها» دیده
+   می‌شود تا بتوان دو دفتر را با هم خواند بدون اینکه در هم بروند. */
 function dayMismatch(d){ const out=[], past=d<todayISO(), p=S.prod.find(x=>x.date===d), vol=p?+p.volume||0:0, tol=Math.max(1,vol*0.05);
   const T=S.trips.filter(x=>x.date===d&&x.kind!=="مصالح"&&(S.machines.find(m=>m.id===x.machineId)||{}).type==="میکسر"), sh=sumBy(T,x=>x.volume);
   const need=Math.max(1,Math.ceil(vol/MIXER_M3-0.02)), pm=sumBy(S.pumpjobs.filter(x=>x.date===d),x=>x.m3);
@@ -5477,50 +5510,81 @@ function faultOutliers(dn){const from=addDays(todayISO(),-(dn-1)), cnt={}, out=[
     const v=ms.map(m=>cnt[m.id]||0).sort((a,b)=>a-b), med=v[Math.floor(v.length/2)];
     ms.forEach(m=>{const c=cnt[m.id]||0; if(c>=3&&c>Math.max(1,med)*2) out.push({m,c,med});});}
   return out;}
-function missList(d){const out=[], ss=staff();
-  if(!S.prod.some(p=>p.date===d)) out.push(["بچینگ","تولید این روز ثبت نشده است.","batch"]);
+function missList(d,dm0){const out0=[], ss=staff(), CD=dm0||curDom(),
+  out={push:a=>{ const dm=a[3]||""; if(!dm||dm===CD) out0.push(a); }, get length(){return out0.length;}};
+  if(!S.prod.some(p=>p.date===d)) out.push(["بچینگ","تولید این روز ثبت نشده است.","batch","prod"]);
   const noAv=availM().filter(m=>!availOf(String(m.code||m.name),d));
-  if(noAv.length) out.push(["آمادگی ناوگان",`${fa(noAv.length)} دستگاه در فهرست آمادگی این روز علامت نخورده است.`,"today"]);
+  if(noAv.length) out.push(["آمادگی ناوگان",`${fa(noAv.length)} دستگاه در فهرست آمادگی این روز علامت نخورده است.`,"today",""]);
   const idle=S.machines.filter(m=>m.status==="فعال"&&normOf(m)>0&&(m.driver||S.contacts.some(c=>c.machineId===m.id&&c.active!==false))
     &&!dayTrips(m.id,d).length&&!S.faults.some(f=>f.machineId===m.id&&f.date===d)&&!S.sms.some(x=>x.machineId===m.id&&x.date===d));
   if(idle.length) out.push(["ناوگان",`${fa(idle.length)} دستگاه راننده‌دار نه سرویس دارند نه گزارش: ${idle.slice(0,6).map(m=>esc(m.name)).join("، ")}${idle.length>6?" و…":""}`,"fleet"]);
   const lastS=S.silos.map(x=>x.date).sort().pop();
-  if(!lastS||days(d,lastS)>0) out.push(["سیلو",lastS?`آخرین شمارش سیلو ${jal(lastS)} است.`:"هنوز شمارش سیلو ثبت نشده است.","rep"]);
-  if(S.machines.length&&!S.fuel.some(x=>x.date===d)) out.push(["سوخت","هیچ سوخت‌گیری ثبت نشده است.","fleet"]);
-  if(S.machines.length&&!S.washes.some(x=>x.date===d)) out.push(["کارواش","گزارش کارواش ثبت نشده است.","wash"]);
-  if(S.machines.some(m=>m.type==="پمپ بتن")&&!S.pumpjobs.some(x=>x.date===d)) out.push(["پمپ","هیچ پمپاژی ثبت نشده است.","rep"]);
-  return out;}
-function excList(){const t=todayISO(), y=addDays(t,-1), out=[], add=(sev,txt,tb)=>out.push({sev,txt,tb});
+  if(!lastS||days(d,lastS)>0) out.push(["سیلو",lastS?`آخرین شمارش سیلو ${jal(lastS)} است.`:"هنوز شمارش سیلو ثبت نشده است.","rep","prod"]);
+  if(S.machines.length&&!S.fuel.some(x=>x.date===d)) out.push(["سوخت","هیچ سوخت‌گیری ثبت نشده است.","fleet","fleet"]);
+  if(S.machines.length&&!S.washes.some(x=>x.date===d)) out.push(["کارواش","گزارش کارواش ثبت نشده است.","wash","fleet"]);
+  if(S.machines.some(m=>m.type==="پمپ بتن")&&!S.pumpjobs.some(x=>x.date===d)) out.push(["پمپ","هیچ پمپاژی ثبت نشده است.","rep","fleet"]);
+  return out0;}
+/* فهرست مقایسه‌ی بین دو واحد، هفت روز اخیر. در excList نمی‌آید. */
+function crossList(){ const t=todayISO(), out=[];
+  for(let i=0;i<7;i++){ const d=addDays(t,-i); dayMismatch(d).forEach(x=>out.push({d,txt:x})); }
+  return out; }
+/* هر هشدار مهر واحد خودش را دارد؛ dm خالی یعنی به هر دو واحد مربوط است.
+   هشدارهای واحد دیگر در این فهرست نمی‌آیند. */
+function excList(dm0){const t=todayISO(), y=addDays(t,-1), out=[], CD=dm0||curDom(),
+  add=(sev,txt,tb,dm)=>{ if(!dm||dm===CD) out.push({sev,txt,tb,dm:dm||""}); };
   for(const d of [y,t]){ if(d===t&&new Date().getHours()<17) continue;
     const sf=shortfalls(d).filter(x=>!x.rec||!x.rec.cause);
     if(sf.length) add(2,`${fa(sf.length)} دستگاه در ${jal(d)} زیر نُرم مانده‌اند و علت ثبت نشده: ${sf.slice(0,4).map(x=>esc(x.m.name)+" ("+fa(x.done)+" از "+fa(x.norm)+")").join("، ")}${sf.length>4?" و…":""}`,"fleet"); }
-  for(let i=0;i<7;i++){ const d=addDays(t,-i); dayMismatch(d).forEach(x=>add(3,`مغایرت ${jal(d)}: ${x}`,"fleet")); }
-  MATS.forEach(([k,n,u])=>{const s=stockOf(k); if(s.baseDate&&s.stock<0) add(3,`موجودی ${n} منفی شده (${f1(s.stock)} ${u})؛ ورودی ثبت‌نشده یا خطای طرح اختلاط.`,"mat");});
-  lowStock().forEach(([k,n])=>add(2,`موجودی ${n} کمتر از حداقل است.`,"mat"));
-  repeatFaults(30).forEach(r=>add(3,`${esc(mName(r.m))}: خرابی «${esc(r.title)}» ${fa(r.n)} بار در ۳۰ روز.`,"mach"));
-  faultOutliers(30).forEach(o=>add(3,`${esc(o.m.name)}: ${fa(o.c)} خرابی در ۳۰ روز؛ میانه‌ی هم‌نوع‌هایش ${fa(o.med)} است.`,"mach"));
-  S.faults.filter(f=>f.status!=="fixed"&&days(t,f.date)>7).forEach(f=>add(2,`${esc(mName(f.machineId))}: خرابی «${esc(f.title)}» ${fa(days(t,f.date))} روز است باز مانده.`,"mach"));
-  const fr=fuelRates(); S.fuel.filter(f=>f.date>=addDays(t,-6)&&fr[f.id]&&fr[f.id].abn).forEach(f=>add(2,`${esc(mName(f.machineId))}: مصرف سوخت غیرعادی در ${jal(f.date)}.`,"fleet"));
-  docAlerts().filter(a=>a.d<=7).forEach(a=>add(a.d<0?3:1,`${esc(a.m.name)}: ${a.l} ${a.d<0?"منقضی شده":fa(a.d)+" روز دیگر"}.`,"mach"));
+  /* مغایرت تولید در برابر حمل عمداً اینجا نیست: مقایسه‌ی بین دو واحد است
+     و در کارت جدا نشان داده می‌شود. */
+  MATS.forEach(([k,n,u])=>{const s=stockOf(k); if(s.baseDate&&s.stock<0) add(3,`موجودی ${n} منفی شده (${f1(s.stock)} ${u})؛ ورودی ثبت‌نشده یا خطای طرح اختلاط.`,"mat","prod");});
+  lowStock().forEach(([k,n])=>add(2,`موجودی ${n} کمتر از حداقل است.`,"mat","prod"));
+  repeatFaults(30).forEach(r=>add(3,`${esc(mName(r.m))}: خرابی «${esc(r.title)}» ${fa(r.n)} بار در ۳۰ روز.`,"mach",domOfMach(r.m)));
+  faultOutliers(30).forEach(o=>add(3,`${esc(o.m.name)}: ${fa(o.c)} خرابی در ۳۰ روز؛ میانه‌ی هم‌نوع‌هایش ${fa(o.med)} است.`,"mach",domOfMach(o.m.id)));
+  S.faults.filter(f=>f.status!=="fixed"&&days(t,f.date)>7).forEach(f=>add(2,`${esc(mName(f.machineId))}: خرابی «${esc(f.title)}» ${fa(days(t,f.date))} روز است باز مانده.`,"mach",f.dom||domOfMach(f.machineId)));
+  const fr=fuelRates(); S.fuel.filter(f=>f.date>=addDays(t,-6)&&fr[f.id]&&fr[f.id].abn).forEach(f=>add(2,`${esc(mName(f.machineId))}: مصرف سوخت غیرعادی در ${jal(f.date)}.`,"fleet","fleet"));
+  docAlerts().filter(a=>a.d<=7).forEach(a=>add(a.d<0?3:1,`${esc(a.m.name)}: ${a.l} ${a.d<0?"منقضی شده":fa(a.d)+" روز دیگر"}.`,"mach",domOfMach(a.m.id)));
   const pmLate=S.tasks.filter(x=>x.kind==="pm"&&x.status!=="done"&&st(x)[1]==="due").length; if(pmLate) add(2,`${fa(pmLate)} کار نگهداری عقب‌افتاده.`,"pm");
   staff().forEach(c=>{const n=S.att.filter(a=>a.contactId===c.id&&a.status==="غیبت"&&a.date>=addDays(t,-29)).length; if(n>=3) add(2,`${esc(c.name)}: ${fa(n)} غیبت در ۳۰ روز.`,"perf");});
   S.parts.filter(p=>p.status==="مورد نیاز"&&days(t,p.date)>3).forEach(p=>add(1,`قطعه‌ی «${esc(p.name)}» برای ${esc(mName(p.machineId))} ${fa(days(t,p.date))} روز است در انتظار خرید.`,"rep"));
   matReconAll().filter(x=>x.r.pct!=null&&Math.abs(x.r.pct)>5&&days(t,x.r.to)<=14).forEach(x=>add(3,`${x.n}: اختلاف ${f1(x.r.diff)} ${x.u} (${f1(x.r.pct)}٪ مصرف) بین شمارش ${jal(x.r.from)} و ${jal(x.r.to)}.`,"rep"));
   return out.sort((a,b)=>b.sev-a.sev);}
+/* کارت مقایسه‌ی بین دو واحد: تنها جایی که عدد تولید و عدد حمل کنار هم
+   خوانده می‌شوند. هیچ‌کدام از این سطرها در هشدار، شاخص یا نمره‌ی هیچ
+   واحدی وارد نمی‌شود. */
+function crossCard(){ const L=crossList();
+  return `<div class="card" style="border-inline-start:3px solid var(--muted);padding-inline-start:9px">
+   <h3>مقایسه بین واحدها${L.length?`<span class="tag soon">${fa(L.length)}</span>`:""}</h3>
+   <div class="note">${domTag("prod")} در برابر ${domTag("fleet")} — تولید بچینگ در برابر سرویس میکسر و پمپاژ.
+    این مقایسه به هیچ‌کدام از دو واحد تعلق ندارد و در هیچ هشدار، شاخص یا نمره‌ای شمرده نمی‌شود.</div>
+   ${L.length?L.slice(0,20).map(x=>`<div class="item"><div class="t">${jal(x.d)}</div><div class="m">${esc(x.txt)}</div></div>`).join("")
+     :'<div class="empty">در هفت روز اخیر اختلافی بین تولید و حمل دیده نشد.</div>'}</div>`; }
 function vExc(){const t=todayISO(), y=addDays(t,-1), ex=excList(), ms=missList(y);
   const P=S.prod.find(p=>p.date===y), T=S.trips.filter(x=>x.date===y), hT=T.filter(x=>x.kind==="مصالح"), cT=T.filter(x=>x.kind!=="مصالح");
   const abs=S.att.filter(a=>a.date===y&&!WORKED.includes(a.status)).length, rep=S.machines.filter(m=>m.status==="در تعمیر").length;
   const sevTag=s=>s>=3?'<span class="tag due">فوری</span>':s===2?'<span class="tag soon">پیگیری</span>':'<span class="tag">یادآوری</span>';
-  return `<div class="card"><h3>خلاصه‌ی صبحگاهی — ${jal(y)}</h3>
-   <div class="kpis">
+  /* خلاصه‌ی صبحگاهی هم به تفکیک واحد نوشته می‌شود. عددها کنار هم‌اند ولی
+     هیچ‌کدام با دیگری جمع نمی‌شود و هر گروه برچسب واحد خودش را دارد. */
+  const CD=curDom(), MDS=new Set(domOnly(S.machines,CD).map(m=>m.id));
+  const inCD=r=>r&&((r.dom&&r.dom!=="?")?r.dom===CD:MDS.has(r.machineId));
+  const absD=S.att.filter(a=>a.date===y&&!WORKED.includes(a.status)&&inCD(a)).length;
+  const repD=domOnly(S.machines,CD).filter(m=>m.status==="در تعمیر").length;
+  const fltD=S.faults.filter(f=>f.date===y&&inCD(f)).length;
+  const prodKpis=`
     <div class="kpi"><div class="n">${P?fa(Math.round(+P.volume||0)):"—"}</div><div class="l">تولید (م³)</div></div>
+    <div class="kpi"><div class="n">${fa(Math.round(sumBy(hT,x=>x.tons)))}</div><div class="l">مصالح وارده (تن)</div></div>`;
+  const fleetKpis=`
     <div class="kpi"><div class="n">${fa(cT.length)}</div><div class="l">سرویس بتن</div></div>
     <div class="kpi"><div class="n">${fa(hT.length)}</div><div class="l">سرویس مصالح</div></div>
-    <div class="kpi"><div class="n">${fa(Math.round(sumBy(hT,x=>x.tons)))}</div><div class="l">مصالح وارده (تن)</div></div>
-    <div class="kpi"><div class="n">${fa(Math.round(sumBy(S.pumpjobs.filter(x=>x.date===y),x=>x.m3)))}</div><div class="l">پمپاژ (م³)</div></div>
-    <div class="kpi"><div class="n" style="${abs?"color:var(--bad)":""}">${fa(abs)}</div><div class="l">غایب و مرخصی</div></div>
-    <div class="kpi"><div class="n" style="${rep?"color:var(--bad)":""}">${fa(rep)}</div><div class="l">در تعمیر (الان)</div></div>
-    <div class="kpi"><div class="n">${fa(S.faults.filter(f=>f.date===y).length)}</div><div class="l">خرابی تازه</div></div></div></div>
+    <div class="kpi"><div class="n">${fa(Math.round(sumBy(S.pumpjobs.filter(x=>x.date===y),x=>x.m3)))}</div><div class="l">پمپاژ (م³)</div></div>`;
+  return `<div class="card"><h3>خلاصه‌ی صبحگاهی — ${jal(y)} ${domTag(CD)}</h3>
+   <div class="kpis">
+    ${CD==="prod"?prodKpis:fleetKpis}
+    <div class="kpi"><div class="n" style="${absD?"color:var(--bad)":""}">${fa(absD)}</div><div class="l">غایب و مرخصی</div></div>
+    <div class="kpi"><div class="n" style="${repD?"color:var(--bad)":""}">${fa(repD)}</div><div class="l">در تعمیر (الان)</div></div>
+    <div class="kpi"><div class="n">${fa(fltD)}</div><div class="l">خرابی تازه</div></div></div>
+   <div class="note">همه‌ی این عددها فقط ${esc(domName(CD))} است. برای واحد دیگر، واحد را از بالای صفحه عوض کنید.</div></div>
+  ${crossCard()}
   <div class="card"><h3>استثناها — آنچه تصمیم می‌خواهد${ex.length?`<span class="tag due">${fa(ex.length)}</span>`:""}</h3>
    ${ex.length?ex.map(x=>`<div class="item"><div class="t">${sevTag(x.sev)} ${x.txt}</div><div class="row" style="margin-top:6px"><button class="ghost" data-tab="${x.tb}">رفتن به بخش</button></div></div>`).join("")
      :'<div class="empty">موردی که نیاز به تصمیم داشته باشد پیدا نشد.</div>'}</div>
