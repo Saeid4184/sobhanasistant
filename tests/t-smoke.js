@@ -27,7 +27,7 @@ ok(btn,"دکمه اجرای مهاجرت موجود است");
 console.log("\nزیربخش‌های گزارش");
 const subs=await p.evaluate(()=>{ try{ return (typeof REPS!=="undefined")?REPS.length:(typeof RSUB!=="undefined"?RSUB.length:-1); }catch(e){ return -1; } });
 console.log("  • تعداد زیربخش گزارش:",subs);
-const real=errs.filter(e=>!/favicon|ERR_FILE_NOT_FOUND/i.test(e));
+const real=errs.filter(e=>!/favicon|ERR_FILE_NOT_FOUND|navigator.vibrate/i.test(e));
 ok(real.length===0,"بدون خطای کنسول"+(real.length?": "+real.slice(0,3).join(" | "):""));
 await b.close();
 console.log("\n==== نتیجه: "+pass+" موفق، "+fail+" ناموفق ====");

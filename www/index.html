@@ -473,6 +473,16 @@ body.plant-fixed #micFab{display:none}
 @keyframes psLab{0%,100%{opacity:.86}50%{opacity:1}}
 @media(max-width:360px){.ps-lab{font-size:21px}}
 @media(prefers-reduced-motion:reduce){.ps-lab{animation:none;opacity:1}}
+/* ---- نوار واحد عملیاتی (نسخه ۱.۱.۰) ----
+   همیشه بالای صفحه است تا کاربر یک لحظه هم شک نکند در کدام واحد ایستاده. */
+#domBar{display:flex;gap:6px;padding:0 12px 9px}
+#domBar:empty{display:none}
+#domBar button{flex:1 1 0;min-height:40px;border:1.5px solid var(--line);background:var(--card);
+  color:var(--muted);border-radius:11px;font:inherit;font-size:13.5px;font-weight:600;
+  display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+#domBar button .dm{font-size:11.5px;font-weight:500;opacity:.75}
+#domBar button[aria-pressed="true"]{color:#fff;border-color:transparent}
+#domBar button[aria-pressed="true"] .dm{opacity:.9}
 </style>
 </head>
 <body>
@@ -488,6 +498,7 @@ body.plant-fixed #micFab{display:none}
     <button class="icon-btn" id="undoBtn" title="برگشت آخرین عمل">↶</button>
     <button class="icon-btn" id="themeBtn" title="تغییر تم">◐</button>
   </div>
+  <div id="domBar"></div>
   <nav id="nav"></nav>
   <nav id="subnav"></nav>
   <div id="remBanner"></div>
@@ -699,13 +710,46 @@ const MODFLAGS=[["plan","برنامه کارخانه"],["dir","دستورات م
 const MODOFF={plan:1,dir:1,safety:1};
 function modOn(t){ if(!MODOFF[t]) return true; const m=LS.get("mods",null);
   return m&&Object.prototype.hasOwnProperty.call(m,t) ? !!m[t] : false; }
-const mTabs=m=>m[3].filter(([k])=>canTab(k));
+/* ===== واحد جاری (نسخه ۱.۱.۰) =====
+   هر تبی که فقط به یک واحد تعلق دارد در TAB_DOM آمده؛ بقیه مشترک‌اند و در
+   هر دو واحد دیده می‌شوند، ولی داده‌شان به واحد جاری فیلتر می‌شود.
+   تعمیرگاه و تعمیر و نگهداری عمداً مشترک‌اند: تعمیرکارها به هر دو واحد
+   سرویس می‌دهند و جدا کردنشان کار را از دست کاربر درمی‌آورد. */
+/* mach مشترک است و فهرستش با واحد عوض می‌شود: کاربر روی همان صفحه
+   می‌ماند و با زدن کلید واحد، دستگاه‌های واحد دیگر را می‌بیند — همین
+   نمایش عملی تفکیک است. look و fleet و wash واقعاً فقط حمل‌اند
+   (بچینگ ردیاب GPS و بازدید ظاهری و کارواش ندارد). */
+const TAB_DOM={batch:"prod",mat:"prod",look:"fleet",fleet:"fleet",wash:"fleet"};
+const tabDom=t=>TAB_DOM[t]||"";
+let CUR_DOM=null;
+function curDom(){
+  if(CUR_DOM) return CUR_DOM;
+  const v=LS.get("curDom","");
+  CUR_DOM=(v==="prod"||v==="fleet")?v:"fleet";
+  return CUR_DOM; }
+function setDom(d,go){
+  if(d!=="prod"&&d!=="fleet") return;
+  if(CUR_DOM===d&&LS.get("curDom","")===d) return;
+  CUR_DOM=d; LS.set("curDom",d);
+  selM=null; selBM=null;
+  if(go!==false&&tabDom(tab)&&tabDom(tab)!==d) goTab(canTab("home")?"home":tab,false);
+  else render(); }
+/* تبی که به واحد دیگر تعلق دارد در منوی این واحد دیده نمی‌شود. */
+const inCurDom=t=>{ const d=tabDom(t); return !d||d===curDom(); };
+function domBarHtml(){
+  return DOM_K.map(d=>`<button data-dom="${d}" aria-pressed="${curDom()===d}"
+    style="${curDom()===d?`background:${domC(d)}`:""}">${domShort(d)}
+    <span class="dm">${d==="prod"?"بچینگ و بارگیری":"ماشین‌آلات و حمل"}</span></button>`).join(""); }
+const mTabs=m=>m[3].filter(([k])=>canTab(k)&&inCurDom(k));
 const menuMode=()=>!ME||RLU().tabs==="*"||!!RLU().noent;
 const menuOf=t=>{ const m=MENUS.find(x=>x[3].some(([k])=>k===t)); return m?m[0]:null; };
 /* تاریخچه‌ی جابه‌جایی. نوار تب‌ها برداشته شد، پس هر صفحه باید راه برگشت
    داشته باشد: یک قدم عقب، یا مستقیم به صفحه اصلی. */
 let navStack=[];
 function goTab(t,push){
+  /* اگر مقصد به واحد دیگر تعلق دارد، واحد جاری هم با آن عوض می‌شود تا
+     کاربر هرگز در یک تب بایستد و نوار بالا واحد دیگری نشان بدهد. */
+  { const d=tabDom(t); if(d&&d!==curDom()){ CUR_DOM=d; LS.set("curDom",d); } }
   if(t===tab) return;
   if(push!==false&&tab&&tab!==t){ navStack.push(tab); if(navStack.length>30) navStack.shift(); }
   selM=null; selBM=null; tab=t; location.hash="#"+t; render(); window.scrollTo(0,0); }
@@ -1372,6 +1416,9 @@ function render(){
   document.getElementById("meBtn").hidden = !ME;
   { const hl=document.querySelector("header .logo");
     if(hl&&hl.src!==LOGO_MARK) hl.src=LOGO_MARK; }   /* نشان سربرگ، بدون کادر سفید */
+  { const db=document.getElementById("domBar"); if(db) db.innerHTML = domBarHtml(); }
+  document.body.classList.toggle("dom-prod",curDom()==="prod");
+  document.body.classList.toggle("dom-fleet",curDom()==="fleet");
   document.getElementById("nav").innerHTML = crumbHTML();
   document.getElementById("subnav").innerHTML = "";
   document.documentElement.style.setProperty("--tabc",tabC(tab));
@@ -1516,6 +1563,10 @@ function checkRem(){
    در پایان روز، فهرست ماشین‌آلات آماده خودش می‌پرسد کدام خرابی‌های امروز
    تعمیر شده و با همان جواب، وضعیت دستگاه‌ها به‌روز می‌شود. */
 const openFaults=()=>S.faults.filter(f=>f.status!=="fixed");
+/* خرابی‌های باز یک واحد. رکوردی که مهر واحد نخورده از روی دستگاهش
+   تعیین می‌شود و اگر آن هم معلوم نباشد در هیچ واحدی شمرده نمی‌شود. */
+const openFaultsDom=d=>openFaults().filter(f=>(f.dom||domOfMach(f.machineId))===d);
+const otherDom=d=>d==="prod"?"fleet":"prod";
 const todayFaults=()=>openFaults().filter(f=>f.date===todayISO());
 let faultSeen=LS.get("faultSeen",[]);
 function faultAlarm(){
@@ -1523,7 +1574,12 @@ function faultAlarm(){
   { const ids=new Set(S.faults.map(f=>f.id)); const keep=faultSeen.filter(x=>ids.has(x));
     if(keep.length!==faultSeen.length){ faultSeen=keep; LS.set("faultSeen",keep); } }
   if(ME&&RLU().own){ el.innerHTML=""; return; }              /* راننده فقط اعلام می‌کند */
-  const O=openFaults(); if(!O.length){ el.innerHTML=""; return; }
+  /* بنر هشدار فقط خرابی واحد جاری را می‌شمارد. خرابی واحد دیگر در این
+     عدد نمی‌آید؛ فقط یک خط راهنما نوشته می‌شود تا از قلم نیفتد. */
+  const CD=curDom(), OD=openFaultsDom(otherDom(CD)).length;
+  const otherLine=OD?`<div class="rb" style="background:var(--card);color:var(--muted);border:1px solid var(--line)">
+      در ${esc(domName(otherDom(CD)))}: ${fa(OD)} مورد خرابی باز — برای دیدن، واحد را از بالای صفحه عوض کنید.</div>`:"";
+  const O=openFaultsDom(CD); if(!O.length){ el.innerHTML=otherLine; return; }
   const fresh=O.filter(f=>faultSeen.indexOf(f.id)<0);
   const old=O.filter(f=>days(todayISO(),f.date)>=1);
   el.innerHTML=`<div class="rb" style="background:var(--bad);color:#fff">
@@ -1531,7 +1587,7 @@ function faultAlarm(){
     ${O.slice(0,4).map(f=>`<div>${esc(mName(f.machineId))} — ${esc(f.title||"")}${f.date!==todayISO()?` <span style="opacity:.8">(${jal(f.date)})</span>`:""}${f.sleep||f.stopped?" • ماشین خوابیده":""}</div>`).join("")}
     ${O.length>4?`<div>و ${fa(O.length-4)} مورد دیگر…</div>`:""}
     ${old.length?`<div style="margin-top:4px">${fa(old.length)} مورد بیش از یک روز باز مانده است.</div>`:""}
-    <div class="row" style="margin-top:6px"><button class="ghost" data-fxopen="1">دیدن و تعیین تکلیف</button><button class="ghost" data-fxseen="1">دیدم</button></div></div>`;
+    <div class="row" style="margin-top:6px"><button class="ghost" data-fxopen="1">دیدن و تعیین تکلیف</button><button class="ghost" data-fxseen="1">دیدم</button></div></div>`+otherLine;
   if(fresh.length){ try{navigator.vibrate&&navigator.vibrate([400,200,400,200,400])}catch(e){} beep();
     const ln=LN(); if(ln) try{ ln.schedule({notifications:fresh.slice(0,3).map(f=>({id:nid("flt"+f.id),title:"اعلام خرابی",
       body:`${mName(f.machineId)} — ${String(f.title||"").slice(0,60)}`}))}); }catch(e){} }
@@ -1549,6 +1605,8 @@ function faultEod(){
 }
 /* پرسش پایان روز: کدام خرابی‌های امروز تعمیر شده و به پایان رسیده است */
 function faultCloseModal(d){ d=d||todayISO();
+  /* پرسش پایان روز عمداً هر دو واحد را می‌آورد تا چیزی از قلم نیفتد؛
+     ولی هر سطر مهر واحد خودش را دارد و عددی با هم جمع نمی‌شود. */
   const O=openFaults().filter(f=>f.date<=d);
   if(!O.length) return alert("خرابی بازی برای تعیین تکلیف نمانده.");
   showModal(`<div class="tdform"><h3 style="margin:0 0 6px">کدام خرابی‌ها تعمیر شد؟</h3>
@@ -1854,18 +1912,24 @@ function vDumpStats(){ const t=todayISO(), d=+LS.get("dumpWin",7), from=addDays(
    <div class="note">ساعت توقف از پیامک رانندگان و سرشوفر می‌آید؛ موردی که تأیید نشده در این جدول نیست.</div></div>`; }
 function vMach(){
   if(selM){const m=S.machines.find(x=>x.id===selM); if(m) return vMachDetail(m); selM=null;}
-  const al=docAlerts(), openF=S.faults.filter(f=>f.status!=="fixed").sort((a,b)=>b.date.localeCompare(a.date));
+  const al=docAlerts();
+  /* ماشین‌آلات و خرابی‌های واحد جاری. دستگاه بچینگ در فهرست ناوگان حمل
+     دیده نمی‌شود و برعکس؛ رکورد بی‌واحد در هیچ‌کدام نمی‌آید و از کارت
+     «تفکیک واحدها» در تنظیمات پیگیری می‌شود. */
+  const MD=domOnly(S.machines,curDom()), MDS=new Set(MD.map(m=>m.id));
+  const openF=S.faults.filter(f=>f.status!=="fixed"&&(f.dom?f.dom===curDom():MDS.has(f.machineId)))
+    .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
   return `
   ${al.length?`<div class="card"><h3>سررسید مدارک (۳۰ روز آینده)</h3>${al.map(a=>{const[s,c]=dueTag(a.d);return `<div class="item"><div class="t">${esc(a.m.name)} — ${a.l}<span class="tag ${c}">${s}</span></div><div class="m">${jal(a.iso)}</div></div>`}).join("")}</div>`:""}
-  <div class="card"><h3>ناوگان (${fa(S.machines.length)})</h3>
+  <div class="card"><h3>${curDom()==="prod"?"دستگاه‌های واحد تولید":"ناوگان حمل و ماشین‌آلات"} (${fa(MD.length)})${domTag(curDom())}</h3>
    <div class="row" style="margin-bottom:8px"><button class="primary" id="scanQr">اسکن QR دستگاه</button><button class="ghost" id="qrSheet">PDF برچسب‌های QR</button></div>
-   ${S.machines.length?[...S.machines].sort((a,b)=>SEC_K.indexOf(secByType(a.type))-SEC_K.indexOf(secByType(b.type))||String(a.name).localeCompare(String(b.name))).map(m=>{const f=openF.filter(x=>x.machineId===m.id).length;const sc=m.status==="در تعمیر"?"due":m.status==="غیرفعال"?"":"ok";const sk=secByType(m.type);
+   ${MD.length?[...MD].sort((a,b)=>SEC_K.indexOf(secByType(a.type))-SEC_K.indexOf(secByType(b.type))||String(a.name).localeCompare(String(b.name))).map(m=>{const f=openF.filter(x=>x.machineId===m.id).length;const sc=m.status==="در تعمیر"?"due":m.status==="غیرفعال"?"":"ok";const sk=secByType(m.type);
      return `<button class="mrow" data-openm="${m.id}" style="${secBar(sk)}"><div class="t">${esc(m.name)} <span class="tag ${sc}">${m.status||"فعال"}</span>${f?`<span class="tag due">${fa(f)} خرابی باز</span>`:""}</div>
      <div class="m">${secTag(sk)} ${esc(m.type||"")} • ${esc(m.code||"بدون پلاک")} • ${fa(mUsage(m))} ${unitName(m)}${m.driver?` • ${esc(m.driver)}`:""}</div></button>`}).join("")
-     :'<div class="empty">هنوز دستگاهی ثبت نکرده‌اید.</div>'}
+     :`<div class="empty">در ${esc(domName(curDom()))} دستگاهی ثبت نشده${S.machines.length?" — دستگاه‌های واحد دیگر از نوار بالای صفحه دیده می‌شوند.":"."}</div>`}
    <details><summary>افزودن دستگاه</summary>${machineForm()}<div class="row" style="margin-top:9px"><button class="primary" id="addM">ثبت دستگاه</button></div></details>
   </div>
-  ${vDumpStats()}
+  ${curDom()==="fleet"?vDumpStats():""}
   ${faultsBySec(openF)}
   <div class="card">${gateTo("fault","اعلام خرابی از برگه‌ی خرابی رانندگان وارد می‌شود. برگه، خودِ خرابی و توقف دستگاه را با هم می‌سازد.",todayISO())}</div>`;
 }
@@ -7474,15 +7538,15 @@ function vHome(){
   /* short روی تصویر نوشته می‌شود و label کامل در aria-label می‌ماند.
      dy برچسب را بالا یا پایین نقطه می‌برد تا برچسب‌های کنار هم روی هم نیفتند. */
   const links=[
-    {id:"batchProd",tab:"batch",label:"عملکرد بچینگ",short:"بچینگ",num:"۱",x:17.2,y:43.2,dy:-1,kind:"silo",before:()=>{bsub="prod";selBM=null;}},
-    {id:"batchOps",tab:"batch",label:"پرسنل بچینگ",short:"پرسنل",num:"۲",x:34.1,y:45.1,dy:1,kind:"silo",before:()=>{bsub="ops";selBM=null;}},
-    {id:"materials",tab:"mat",label:"مصالح و موجودی",short:"مصالح",num:"۳",x:50.6,y:47.2,dy:-1,kind:"silo"},
-    {id:"dispatch",tab:"today",label:"برنامه بار امروز",short:"بار امروز",num:"۴",x:64.2,y:49.1,dy:1,kind:"silo",before:()=>{tdDay=todayISO();}},
-    {id:"pumpReport",tab:"rep",label:"تقسیم مقاطع پمپ‌ها",short:"مقاطع پمپ",num:"۵",x:76.5,y:50.6,dy:-1,kind:"silo",before:()=>{rsub="pump";}},
-    {id:"washHome",tab:"wash",label:"کارواش و محوطه",short:"کارواش",num:"۶",x:88.2,y:51.5,dy:1,kind:"silo"},
-    {id:"machines",tab:"mach",label:"عملکرد ماشین‌آلات",short:"ماشین‌آلات",num:"🚚",x:20.3,y:63.2,dy:1,kind:"vehicle",before:()=>{selM=null;}},
-    {id:"drivers",tab:"perf",label:"عملکرد رانندگان",short:"رانندگان",num:"👤",x:57.6,y:63.8,dy:1,kind:"vehicle",before:()=>{psub="drv";selD=null;}},
-    {id:"dump",tab:"rep",label:"کمپرسی‌ها و تریلی‌ها",short:"کمپرسی‌ها",num:"🚛",x:86.2,y:63.5,dy:1,kind:"vehicle dump",before:()=>{rsub="dump";}}
+    {id:"batchProd",dom:"prod",tab:"batch",label:"عملکرد بچینگ",short:"بچینگ",num:"۱",x:17.2,y:43.2,dy:-1,kind:"silo",before:()=>{bsub="prod";selBM=null;}},
+    {id:"batchOps",dom:"prod",tab:"batch",label:"پرسنل بچینگ",short:"پرسنل",num:"۲",x:34.1,y:45.1,dy:1,kind:"silo",before:()=>{bsub="ops";selBM=null;}},
+    {id:"materials",dom:"prod",tab:"mat",label:"مصالح و موجودی",short:"مصالح",num:"۳",x:50.6,y:47.2,dy:-1,kind:"silo"},
+    {id:"dispatch",dom:"fleet",tab:"today",label:"برنامه بار امروز",short:"بار امروز",num:"۴",x:64.2,y:49.1,dy:1,kind:"silo",before:()=>{tdDay=todayISO();}},
+    {id:"pumpReport",dom:"fleet",tab:"rep",label:"تقسیم مقاطع پمپ‌ها",short:"مقاطع پمپ",num:"۵",x:76.5,y:50.6,dy:-1,kind:"silo",before:()=>{rsub="pump";}},
+    {id:"washHome",dom:"fleet",tab:"wash",label:"کارواش و محوطه",short:"کارواش",num:"۶",x:88.2,y:51.5,dy:1,kind:"silo"},
+    {id:"machines",dom:"fleet",tab:"mach",label:"عملکرد ماشین‌آلات",short:"ماشین‌آلات",num:"🚚",x:20.3,y:63.2,dy:1,kind:"vehicle",before:()=>{selM=null;}},
+    {id:"drivers",dom:"fleet",tab:"perf",label:"عملکرد رانندگان",short:"رانندگان",num:"👤",x:57.6,y:63.8,dy:1,kind:"vehicle",before:()=>{psub="drv";selD=null;}},
+    {id:"dump",dom:"fleet",tab:"rep",label:"کمپرسی‌ها و تریلی‌ها",short:"کمپرسی‌ها",num:"🚛",x:86.2,y:63.5,dy:1,kind:"vehicle dump",before:()=>{rsub="dump";}}
   ];
   PLANT_TABS=links.map(x=>x.tab);
   const PLANT_SHAPES={"batchProd": "polygon|63,432 167,432 167,612 133,668 97,668 63,612", "batchOps": "polygon|190,457 260,457 260,606 237,662 213,662 190,606", "materials": "polygon|290,483 360,483 360,604 337,658 313,658 290,604", "dispatch": "polygon|373,497 437,497 437,608 416,660 394,660 373,608", "pumpReport": "polygon|450,510 510,510 510,615 490,667 470,667 450,615", "washHome": "polygon|527,597 587,597 587,690 567,727 547,727 527,690", "machines": "rect|26,745,222,106,12", "drivers": "rect|337,765,135,77,10", "dump": "rect|486,766,147,77,10"};
@@ -7502,7 +7566,8 @@ function vHome(){
     const pts=v.split(" ").map(q=>q.split(",").map(Number));
     const xs=pts.map(q=>q[0]), ys=pts.map(q=>q[1]);
     return {cx:(Math.min(...xs)+Math.max(...xs))/2, y:Math.min(...ys)-9};};
-  const labels=links.filter(x=>canTab(x.tab)).map(x=>{const L=labOf(x.id);
+  const okLink=x=>canTab(x.tab)&&inCurDom(x.tab)&&(!x.dom||x.dom===curDom());
+  const labels=links.filter(okLink).map(x=>{const L=labOf(x.id);
     return L?`<text class="ps-lab ${x.kind}" x="${L.cx}" y="${L.y}">${PLANT_WORD[x.id]||x.short||""}</text>`:"";}).join("");
   const hotspots=`<svg class="plant-map" viewBox="0 0 640 1387" preserveAspectRatio="xMidYMid slice" focusable="false">
     <defs><filter id="psGlow" x="-60%" y="-60%" width="220%" height="220%">
@@ -7511,14 +7576,14 @@ function vHome(){
      <filter id="psGlow2" x="-90%" y="-90%" width="280%" height="280%">
       <feGaussianBlur stdDeviation="2" result="b"/>
       <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-    ${links.filter(x=>canTab(x.tab)).map((x,i)=>`<g class="plant-shape ${x.kind}" data-plant="${x.id}" role="button" tabindex="0" aria-label="${x.label}" style="--d:${(i*0.37).toFixed(2)}s"><title>${x.label}</title>${shp(x.id,"ps-hit")}${shp(x.id,"ps-base")}${shp(x.id,"ps-run")}${shp(x.id,"ps-run2")}${shp(x.id,"ps-run3")}${shp(x.id,"ps-spark")}</g>`).join("")}
+    ${links.filter(okLink).map((x,i)=>`<g class="plant-shape ${x.kind}" data-plant="${x.id}" role="button" tabindex="0" aria-label="${x.label}" style="--d:${(i*0.37).toFixed(2)}s"><title>${x.label}</title>${shp(x.id,"ps-hit")}${shp(x.id,"ps-base")}${shp(x.id,"ps-run")}${shp(x.id,"ps-run2")}${shp(x.id,"ps-run3")}${shp(x.id,"ps-spark")}</g>`).join("")}
     <g class="plant-labels" aria-hidden="true">${labels}</g>
    </svg>`;
   const quick=[
     ["rep","گزارش‌های مدیریتی","📊","generalReports"],
     ["gears","عملکرد کلی کارخانه","🏭",null],
     ["dash","داشبورد و هشدارها","📈",null]
-  ].filter(x=>canTab(x[0])).map(([tabId,label,ic,routeId])=>`<button ${routeId?`data-plant="${routeId}"`:`data-tab="${tabId}"`}><span>${ic}</span>${label}</button>`).join("");
+  ].filter(x=>canTab(x[0])&&inCurDom(x[0])).map(([tabId,label,ic,routeId])=>`<button ${routeId?`data-plant="${routeId}"`:`data-tab="${tabId}"`}><span>${ic}</span>${label}</button>`).join("");
   /* هر تبی که از روی تصویر یا دکمه‌های بالا به آن نمی‌رسیم اینجا می‌آید.
      فهرست از خود TABS ساخته می‌شود، پس اگر بعداً تبی اضافه یا ماژولی روشن
      شود خودبه‌خود اینجا پیدایش می‌شود و هیچ بخشی بی‌راه نمی‌ماند. */
@@ -7754,6 +7819,7 @@ document.addEventListener("click",async e=>{
       const bt=document.getElementById(id+"_b"); if(bt) bt.textContent=v?jal(v):"انتخاب تاریخ"; if(id==="tripDay"){ fleetDay=v||todayISO(); modalClose(); render(); return; }
       } modalClose(); return; }
   if(b.dataset.jdclose){ modalClose(); return; }
+  if(b.dataset.dom){ setDom(b.dataset.dom); return; }
   if(b.id==="unlock"){ await tryUnlock(); return; }
   if(b.dataset.tab){ goTab(b.dataset.tab); return; }
   if(b.dataset.navback){ goBack(); return; }

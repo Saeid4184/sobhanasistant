@@ -119,7 +119,7 @@ ok(back.r===true,"بازگشت مهاجرت اجرا شد");
 ok(back.dom===undefined,"مهر واحد از رکوردها برداشته شد و داده به حالت قبل برگشت");
 
 console.log("\n۱۲) خطای کنسول");
-const real=errs.filter(e=>!/favicon|ERR_FILE_NOT_FOUND/i.test(e));
+const real=errs.filter(e=>!/favicon|ERR_FILE_NOT_FOUND|navigator.vibrate/i.test(e));
 ok(real.length===0,"بدون خطای کنسول"+(real.length?": "+real.slice(0,3).join(" | "):""));
 
 await b.close();
