@@ -49,9 +49,10 @@ function loadAcl() {
     if (acl && st.mtimeMs === aclAt) return acl;
     const j = JSON.parse(fs.readFileSync(USERS_FILE, "utf8"));
     const by = {};
+    let nDev = 0;
     (j.users || []).forEach(u => {
       if (!u || !u.token) return;
-      by[String(u.token)] = {
+      const ent = {
         uid: String(u.uid || ""), name: String(u.name || ""), role: String(u.role || ""),
         cid: String(u.cid || ""), full: !!u.full, own: !!u.own, w: u.w !== false,
         ownw: !!u.ownw,
@@ -59,10 +60,22 @@ function loadAcl() {
         mach: Array.isArray(u.mach) ? u.mach.map(String) : [],
         machw: Array.isArray(u.machw) ? u.machw.map(String) : (Array.isArray(u.mach) ? u.mach.map(String) : [])
       };
+      by[String(u.token)] = ent;
+      /* توکن دستگاه: هر دستگاه ثبت‌شده‌ی این کاربر با همان دامنه‌ی دسترسیِ
+         خودش پذیرفته می‌شود، بدون اینکه توکن کاربر روی گوشی وارد شود.
+         dev روی ورودی علامت می‌خورد تا در لاگ معلوم باشد از کدام راه آمده.
+         گوشی گم شد؟ همان سطر devs را از فایل بردار؛ توکن کاربر دست‌نخورده
+         می‌ماند و بقیه‌ی دستگاه‌هایش کار می‌کنند. */
+      (Array.isArray(u.devs) ? u.devs : []).forEach(d => {
+        const k = String(d || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+        if (k.length < 16 || by[k]) return;
+        by[k] = Object.assign({}, ent, { dev: k });
+        nDev++;
+      });
     });
-    acl = { by: by, n: Object.keys(by).length };
+    acl = { by: by, n: Object.keys(by).length, nDev: nDev };
     aclAt = st.mtimeMs;
-    log("فایل دسترسی خوانده شد:", acl.n, "کاربر");
+    log("فایل دسترسی خوانده شد:", acl.n - nDev, "کاربر و", nDev, "توکن دستگاه");
     return acl;
   } catch (e) {
     if (e.code !== "ENOENT") log("فایل دسترسی خوانده نشد:", e.message);
