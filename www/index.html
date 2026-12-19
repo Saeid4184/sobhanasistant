@@ -807,7 +807,7 @@ const TABS=[
   ["batch","بچینگ و تولید"],["mat","مواد اولیه"],["pumpt","پمپ‌ها"],["trans","ترانسپورت"],["notes","یادداشت و ایده‌ها"],["rep","گزارش و نمودار"],["set","تنظیمات"],
   ["flx","اصلاح فهرست ناوگان"],
   ["my","گزارش من"],["usr","کاربران"],["home","صفحه اصلی"],["about","درباره"],["look","بازدید ظاهری"],["shop","تعمیرگاه"],["crew","کارکرد هم‌دسته‌ها"],
-  ["chat","گفت‌وگو"],["leave","مرخصی"]
+  ["chat","گفت‌وگو"],["leave","مرخصی"],["hand","تحویل و تحول"]
 ];
 const MTYPES=["میکسر","پمپ بتن","کشنده","لودر","کمپرسی","کمپرسی تریلی","بچینگ","دیزل ژنراتور","تانکر آب","سایر"];
 const DUMP=["کمپرسی","کمپرسی تریلی"];
@@ -1412,9 +1412,9 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.9.4";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
-const COLS=["sheets","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
-const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
+const APP_BUILD="1.9.5";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
+const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
 
 const LS={
@@ -1898,7 +1898,7 @@ function render(){
   document.documentElement.style.setProperty("--tabc",tabC(tab));
   const V={today:vToday,dash:vDash,pm:()=>vTasks("pm"),wash:vWash,
     batch:vBatch,rep:vRep,check:vCheck,set:vSet,mach:vMach,fleet:vFleet,mat:vMat,pumpt:vPumpTab,trans:vTrans,notes:vNotes,sms:vSms,perf:vPerf,my:vMy,usr:vUsers,
-    home:vHome,about:vAbout,look:vLook,shop:vShop,crew:vCrew,flx:vFlx,chat:vChat,leave:vLeave};
+    home:vHome,about:vAbout,look:vLook,shop:vShop,crew:vCrew,flx:vFlx,chat:vChat,leave:vLeave,hand:vHand};
   if(tab!=="chat") chTimer(false);
   document.getElementById("main").innerHTML = demoBar() + subChips() + scoped(V[tab]||vToday);
   hideEntry();
@@ -2127,6 +2127,16 @@ function vDash(){
   ${(()=>{const L=availM().filter(m=>MDS.has(m.id)&&!availOf(String(m.code||m.name),todayISO()));
     return L.length?`<div class="card"><h3>آمادگی امروز ناقص است</h3><div class="m">${fa(L.length)} دستگاه هنوز در فهرست آمادگی امروز علامت نخورده؛ غیبت‌ها هم از همان‌جا ثبت می‌شود.</div>
      ${can("w")?`<div class="row" style="margin-top:8px"><button class="primary" data-tab="today">رفتن به فهرست آمادگی</button></div>`:""}</div>`:"";})()}
+  ${(()=>{ /* بند ۶ سند: موارد باز تا تعیین تکلیف نهایی در داشبورد بمانند. */
+    if(!HAND_TABS()) return "";
+    const A=hvAllOpen(), st=A.filter(x=>+x.it.hops>=2);
+    const today=todayISO(), miss=hvShifts().filter(sh=>!hvFind(today,sh)&&!hvFind(addDays(today,-1),sh));
+    if(!A.length&&!miss.length) return "";
+    return `<div class="card" style="border-color:var(--${st.length?"bad":"warn"})">
+      <h3>تحویل و تحول شیفت</h3>
+      ${A.length?`<div class="m">${fa(A.length)} مورد تعیین‌تکلیف‌نشده${st.length?` — ${fa(st.length)} مورد بیش از دو شیفت دست‌به‌دست شده`:""}</div>`:""}
+      ${miss.length?`<div class="m" style="color:var(--warn)">تحویل ناقص: شیفت ${miss.map(esc).join("، ")} چیزی ثبت نکرده</div>`:""}
+      <div class="row"><button data-tab="hand">دیدن</button></div></div>`; })()}
   ${absAlert.length?`<div class="card"><h3>غیبت‌های مکرر</h3>${absAlert.map(x=>`<div class="m">${esc(x.c.name)}: ${fa(x.n)} غیبت در ۳۰ روز اخیر</div>`).join("")}</div>`:""}
   ${newSms.length?`<div class="card" style="border-color:var(--warn)"><h3>${fa(newSms.length)} پیام جدید از رانندگان</h3>
     <div class="m">${newSms.filter(x=>x.type==="fault").length?fa(newSms.filter(x=>x.type==="fault").length)+" خرابی • ":""}${esc((newSms[newSms.length-1].driver||"")+": "+newSms[newSms.length-1].body.slice(0,90))}</div>
@@ -5121,10 +5131,10 @@ const LFORMS=["lrep","rfault","roil"];                               /* رانن
 const PFORMS=["prep","rfault","rstop","rfuel","rwash","roil"];       /* راننده پمپ: ایستگاه، نه سرویس */
 const UROLES={
   admin:   {n:"ادمین — دسترسی کامل",        tabs:"*",                                  secs:"*",        forms:"*",        w:1,e:1,d:1,gps:1,own:0,set:1,pin:0,home:"home"},
-  manager: {n:"مدیر کارخانه — گزارش و پایش",  tabs:["home","dash","fleet","perf","mach","pm","wash","batch","mat","pumpt","trans","notes","rep","sms","today","check","about","look","shop","chat","leave"], secs:"*", forms:[], w:0,e:0,d:0,gps:1,own:0,set:0,pin:0,noent:1,home:"home"},
-  boss:    {n:"سرپرست کارخانه — گزارش و پایش", tabs:["home","dash","fleet","perf","mach","pm","wash","batch","mat","pumpt","trans","notes","rep","sms","today","check","about","look","shop","chat","leave"], secs:"*", forms:[], w:0,e:0,d:0,gps:1,own:0,set:0,pin:0,noent:1,home:"home"},
-  chief:   {n:"سرشوفر کمپرسی و تریلی",      tabs:["my","crew","dash","fleet","mach","perf","rep","chat","leave"], secs:["dump"], forms:RFORMS, w:1,e:1,d:0,gps:1,own:0,ownW:1,set:0,pin:1,home:"fleet"},
-  mixchief:{n:"سرشوفر میکسرها",             tabs:["my","crew","dash","fleet","mach","perf","rep","chat","leave"], secs:["mixer"], forms:XFORMS, w:1,e:1,d:0,gps:1,own:0,ownW:1,set:0,pin:1,home:"fleet"},
+  manager: {n:"مدیر کارخانه — گزارش و پایش",  tabs:["home","dash","fleet","perf","mach","pm","wash","batch","mat","pumpt","trans","notes","rep","sms","today","check","about","look","shop","chat","leave","hand"], secs:"*", forms:[], w:0,e:0,d:0,gps:1,own:0,set:0,pin:0,noent:1,home:"home"},
+  boss:    {n:"سرپرست کارخانه — گزارش و پایش", tabs:["home","dash","fleet","perf","mach","pm","wash","batch","mat","pumpt","trans","notes","rep","sms","today","check","about","look","shop","chat","leave","hand"], secs:"*", forms:[], w:0,e:0,d:0,gps:1,own:0,set:0,pin:0,noent:1,home:"home"},
+  chief:   {n:"سرشوفر کمپرسی و تریلی",      tabs:["my","crew","dash","fleet","mach","perf","rep","chat","leave","hand"], secs:["dump"], forms:RFORMS, w:1,e:1,d:0,gps:1,own:0,ownW:1,set:0,pin:1,home:"fleet"},
+  mixchief:{n:"سرشوفر میکسرها",             tabs:["my","crew","dash","fleet","mach","perf","rep","chat","leave","hand"], secs:["mixer"], forms:XFORMS, w:1,e:1,d:0,gps:1,own:0,ownW:1,set:0,pin:1,home:"fleet"},
   driver:  {n:"راننده کمپرسی / تریلی",      tabs:["my","chat","leave"],                               secs:["dump"],   forms:RFORMS,     w:1,e:1,d:0,gps:0,own:1,set:0,pin:1,home:"my"},
   mixdriver:{n:"راننده میکسر",              tabs:["my","chat","leave"],                               secs:["mixer"],  forms:XFORMS,     w:1,e:1,d:0,gps:0,own:1,set:0,pin:1,home:"my"},
   operator:{n:"اوپراتور بچینگ",             tabs:["my","chat","leave"],                               secs:["batch"],  forms:OFORMS,     w:1,e:1,d:0,gps:0,own:1,set:0,pin:1,home:"my"},
@@ -8423,6 +8433,196 @@ async function opmClear(ym){
   render();
 }
 
+/* ===================== تحویل و تحول شیفت (بند ۶ سند) =====================
+   قاعده‌ی سند: «موارد باز تا زمان تعیین تکلیف نهایی در داشبورد باقی بمانند.»
+   پس موردی که شیفت بعد نبندد، خودش به تحویلِ بعدی منتقل می‌شود و شمارش
+   می‌شود که چند شیفت است دست‌به‌دست می‌گردد. این عددِ «کسی تعیین تکلیف
+   نکرده» دقیقاً همان چیزی است که مدیر باید ببیند. */
+const HV_ST={open:"باز",done:"تعیین تکلیف شد",carry:"منتقل به شیفت بعد"};
+const HV_K={fault:"خرابی حل‌نشده",machine:"وضعیت ماشین",task:"کار ناتمام",other:"سایر"};
+const HAND_TABS=()=>{ const r=RLU(); return r.tabs==="*"||(Array.isArray(r.tabs)&&r.tabs.includes("hand")); };
+const hvShifts=()=>{ const c=LS.get("cfg",{})||{};
+  const L=Array.isArray(c.shifts)&&c.shifts.length?c.shifts:SHIFTK;
+  return L.map(String); };
+const hvNext=sh=>{ const L=hvShifts(), i=L.indexOf(sh); return L[(i+1)%L.length]||L[0]; };
+const hvPrev=sh=>{ const L=hvShifts(), i=L.indexOf(sh); return L[(i-1+L.length)%L.length]||L[0]; };
+const hvFind=(d,sh)=>(S.handover||[]).find(x=>x.date===d&&x.shift===sh)||null;
+const hvOpen=h=>((h&&h.items)||[]).filter(x=>x.st!=="done");
+/* همه‌ی مواردِ تعیین‌تکلیف‌نشده‌ی کل سیستم، برای داشبورد و هشدار */
+function hvAllOpen(){
+  const L=(S.handover||[]).slice().sort((a,b)=>String(b.date+b.shift).localeCompare(a.date+a.shift));
+  const seen=new Set(), out=[];
+  for(const h of L) for(const it of hvOpen(h)){
+    const k=it.src||it.id;                 // مورد منتقل‌شده همان مورد است، نه مورد تازه
+    if(seen.has(k)) continue;
+    seen.add(k); out.push({h,it});
+  }
+  return out;
+}
+/* پیشنهادِ خودکارِ موارد تحویل — هیچ‌کدام ساختگی نیست، هر کدام از یک رکورد می‌آید */
+function hvSuggest(d,sh){
+  const out=[], prev=hvFind(d,hvPrev(sh))||hvFind(addDays(d,-1),hvPrev(sh));
+  ((prev&&prev.items)||[]).filter(x=>x.st!=="done").forEach(x=>out.push({
+    id:uid(), src:x.src||x.id, t:x.t, kind:x.kind, machineId:x.machineId||"",
+    st:"open", note:x.note||"", hops:(+x.hops||0)+1, from:prev.shift }));
+  const have=new Set(out.map(x=>x.src));
+  /* موردی که شیفت قبل «تعیین تکلیف شد» زده ولی پرونده‌ی خرابی‌اش هنوز باز است،
+     برمی‌گردد — با همان سابقه، نه از صفر. این دقیقاً جلوی بستنِ صوری را می‌گیرد. */
+  const closed={}; ((prev&&prev.items)||[]).filter(x=>x.st==="done")
+    .forEach(x=>{ closed[x.src||x.id]=x; });
+  (S.faults||[]).filter(f=>f.status!=="fixed").forEach(f=>{
+    const k="f_"+f.id; if(have.has(k)) return;
+    const c=closed[k];
+    out.push({ id:uid(), src:k, kind:"fault", machineId:f.machineId||"",
+      t:(f.title||"خرابی بدون عنوان")+" — "+mName(f.machineId), st:"open",
+      note:c?"در تحویل شیفت "+(prev?prev.shift:"قبل")+" تعیین تکلیف شد ولی پرونده‌ی خرابی هنوز باز است"
+            :"از پرونده‌ی خرابی "+tdJs(f.date),
+      hops:c?(+c.hops||0)+1:0, reopened:c?1:0, from:c&&prev?prev.shift:"" });
+  });
+  (S.machines||[]).filter(m=>m.active!==false&&/تعمیر|متوقف|خارج از سرویس/.test(String(m.status||"")))
+    .forEach(m=>{ if(have.has("m_"+m.id)) return;
+      out.push({ id:uid(), src:"m_"+m.id, kind:"machine", machineId:m.id,
+        t:mName(m.id)+" — "+m.status, st:"open", note:"از وضعیت فعلی ناوگان", hops:0 }); });
+  return out;
+}
+async function hvSave(d,sh,items,note){
+  const old=hvFind(d,sh);
+  const rec={ id:old?old.id:uid(), date:d, shift:sh, items, note:String(note||""),
+    by:meId()||"", byName:(ME&&ME.name)||"", at:old?old.at:Date.now(),
+    ack:old?old.ack:null, hist:(old&&old.hist)||[] };
+  if(old) rec.hist=(old.hist||[]).concat([{at:Date.now(),by:meId()||"",n:(old.items||[]).length}]);
+  await save("handover",rec);
+}
+async function hvAck(id){
+  const h=(S.handover||[]).find(x=>x.id===id); if(!h) return;
+  if(h.by&&h.by===meId()){ alert("تحویلِ خودت را نمی‌توانی تحویل بگیری."); return; }
+  h.ack={by:meId()||"",byName:(ME&&ME.name)||"",at:Date.now()};
+  await save("handover",h);
+}
+async function hvSet(hid,iid,st){
+  const h=(S.handover||[]).find(x=>x.id===hid); if(!h) return;
+  const it=(h.items||[]).find(x=>x.id===iid); if(!it) return;
+  it.st=st;
+  if(st==="done"){ it.doneBy=meId()||""; it.doneName=(ME&&ME.name)||""; it.doneAt=Date.now(); }
+  else { delete it.doneBy; delete it.doneName; delete it.doneAt; }
+  await save("handover",h);
+}
+
+/* پنجره‌ی ساختن تحویل: موارد پیشنهادی تیک‌خورده می‌آیند، ولی هرکدام را
+   می‌شود برداشت. متنِ مورد قابل ویرایش است چون گاهی باید دقیق‌تر نوشته شود. */
+function hvCompose(d,sh){
+  const old=hvFind(d,sh);
+  const items=old?(old.items||[]).map(x=>Object.assign({},x)):hvSuggest(d,sh);
+  window.__hv={d,sh,items};
+  hvDraw();
+}
+function hvDraw(){
+  const H=window.__hv; if(!H) return;
+  showModal(`<h3>تحویل شیفت ${esc(H.sh)} — ${tdJs(H.d)}</h3>
+   ${H.items.length?H.items.map((it,i)=>`
+     <div style="padding:8px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px">
+       <label class="row" style="gap:8px;align-items:flex-start">
+         <input type="checkbox" class="hvpick" data-i="${i}" ${it.pick===false?"":"checked"}>
+         <span style="flex:1">
+           <input class="hvtxt" data-i="${i}" value="${esc(it.t||"")}" style="width:100%">
+           <span class="m">${esc(HV_K[it.kind]||"سایر")}${it.note?" • "+esc(it.note):""}${+it.hops?" • "+fa(it.hops)+" شیفت دست‌به‌دست":""}</span>
+         </span>
+       </label>
+     </div>`).join(""):`<div class="note">موردی پیشنهاد نشد — خرابی باز و ماشین متوقفی نیست.</div>`}
+   <div class="row"><button id="hvAdd">افزودن مورد دستی</button></div>
+   <label>توضیح کلی تحویل</label>
+   <textarea id="hvNote" rows="3" dir="auto">${esc((hvFind(H.d,H.sh)||{}).note||"")}</textarea>
+   <div class="row"><button class="primary" id="hvOk">ثبت تحویل</button>
+     <button data-x="1">انصراف</button></div>`);
+}
+function hvCollect(){
+  const H=window.__hv; if(!H) return [];
+  [...document.querySelectorAll(".hvtxt")].forEach(el=>{
+    const i=+el.dataset.i; if(H.items[i]) H.items[i].t=el.value; });
+  [...document.querySelectorAll(".hvpick")].forEach(el=>{
+    const i=+el.dataset.i; if(H.items[i]) H.items[i].pick=el.checked; });
+  return H.items.filter(x=>x.pick!==false&&String(x.t||"").trim())
+    .map(x=>{ const y=Object.assign({},x); delete y.pick; return y; });
+}
+
+function vHand(){
+  const d=LS.get("hvDate",todayISO()), sh=LS.get("hvShift",hvShifts()[0]);
+  const mine=hvFind(d,sh), prevSh=hvPrev(sh);
+  const got=hvFind(d,prevSh)||hvFind(addDays(d,-1),prevSh);
+  const all=hvAllOpen(), stuck=all.filter(x=>+x.it.hops>=2);
+  const w=can("w");
+
+  const row=(h,it,act)=>`<tr>
+    <td>${esc(it.t||"")}</td>
+    <td><span class="tag">${esc(HV_K[it.kind]||"سایر")}</span></td>
+    <td>${+it.hops?`<span style="color:${+it.hops>=2?"var(--bad)":"var(--warn)"}">${fa(it.hops)} شیفت</span>`:'<span class="m">—</span>'}${it.reopened?'<div class="m" style="color:var(--bad)">بسته شد ولی باز است</div>':""}</td>
+    <td>${it.st==="done"?`<span style="color:var(--ok)">${HV_ST.done}</span>${it.doneName?`<div class="m">${esc(it.doneName)}</div>`:""}`
+       :`<span style="color:var(--warn)">${esc(HV_ST[it.st]||"باز")}</span>`}</td>
+    ${act?`<td>${it.st==="done"
+       ?`<button data-hvset="${h.id}|${it.id}|open">بازگشایی</button>`
+       :`<button class="primary" data-hvset="${h.id}|${it.id}|done">تعیین تکلیف</button>`}</td>`:""}
+  </tr>`;
+
+  return `
+  <div class="card"><h3>شیفت</h3>
+   ${jdate("hvDate",d)}
+   <div class="chips">${hvShifts().map(x=>`<button class="chip ${x===sh?"on":""}" data-hvsh="${esc(x)}">${esc(x)}</button>`).join("")}</div>
+   <div class="note">تحویلِ شیفت ${esc(prevSh)} به شیفت ${esc(sh)} — ${tdJs(d)}</div></div>
+
+  <div class="card"><h3>آنچه به من تحویل داده شده</h3>
+   ${got?`<div class="m"><span class="tag">${esc(got.byName||"نامشخص")}</span> <span class="tag">شیفت ${esc(got.shift)}</span> <span class="tag">${tdJs(got.date)}</span></div>
+     ${got.note?`<div style="margin:6px 0;white-space:pre-wrap">${esc(got.note)}</div>`:""}
+     ${(got.items||[]).length?`<div class="scrollx"><table>
+       <tr><th>مورد</th><th>نوع</th><th>دست‌به‌دست</th><th>وضعیت</th>${w?"<th></th>":""}</tr>
+       ${got.items.map(it=>row(got,it,w)).join("")}</table></div>`
+      :`<div class="note">موردی تحویل داده نشده.</div>`}
+     ${got.ack?`<div class="note" style="color:var(--ok)">تحویل گرفته شد: ${esc(got.ack.byName||"")}</div>`
+       :(w&&got.by!==meId()?`<div class="row"><button class="primary" data-hvack="${got.id}">تحویل گرفتم</button></div>`
+         :`<div class="note" style="color:var(--warn)">هنوز کسی تحویل نگرفته.</div>`)}`
+    :`<div class="note" style="color:var(--warn)">شیفت ${esc(prevSh)} چیزی تحویل نداده — <b>تحویل ناقص شیفت</b>.
+      اگر مشکلی باز مانده و ثبت نشده، شیفت بعد از آن بی‌خبر می‌ماند.</div>`}
+  </div>
+
+  <div class="card"><h3>تحویلِ من به شیفت ${esc(hvNext(sh))}</h3>
+   ${mine?`<div class="m"><span class="tag">ثبت شده</span> <span class="tag">${fa((mine.items||[]).length)} مورد</span> <span class="tag">${fa(hvOpen(mine).length)} باز</span></div>
+     ${mine.note?`<div style="margin:6px 0;white-space:pre-wrap">${esc(mine.note)}</div>`:""}
+     ${(mine.items||[]).length?`<div class="scrollx"><table>
+       <tr><th>مورد</th><th>نوع</th><th>دست‌به‌دست</th><th>وضعیت</th></tr>
+       ${mine.items.map(it=>row(mine,it,false)).join("")}</table></div>`:""}
+     ${w?`<div class="row"><button data-hvedit="1">ویرایش تحویل</button></div>`:""}`
+    :(w?`<div class="note">موارد زیر از رکوردهای همین الان درآمده‌اند — خرابی‌های باز،
+       ماشین‌های متوقف، و آنچه شیفت قبل تعیین تکلیف نکرده. هرکدام را نخواستی بردار.</div>
+      <div class="row"><button class="primary" data-hvnew="1">ساختن تحویل شیفت</button></div>`
+     :`<div class="note">هنوز تحویلی برای این شیفت ثبت نشده.</div>`)}
+  </div>
+
+  <div class="card"><h3>تعیین‌تکلیف‌نشده‌ها</h3>
+   ${all.length?`${stuck.length?`<div class="note" style="color:var(--bad)">
+       ${fa(stuck.length)} مورد بیش از دو شیفت دست‌به‌دست شده و هنوز بسته نشده.</div>`:""}
+     <div class="scrollx"><table>
+       <tr><th>مورد</th><th>نوع</th><th>دست‌به‌دست</th><th>آخرین شیفت</th>${w?"<th></th>":""}</tr>
+       ${all.map(x=>`<tr><td>${esc(x.it.t||"")}</td>
+         <td><span class="tag">${esc(HV_K[x.it.kind]||"سایر")}</span></td>
+         <td>${+x.it.hops?`<span style="color:${+x.it.hops>=2?"var(--bad)":"var(--warn)"}">${fa(x.it.hops)} شیفت</span>`:'<span class="m">—</span>'}</td>
+         <td>${esc(x.h.shift)} • ${tdJs(x.h.date)}</td>
+         ${w?`<td><button class="primary" data-hvset="${x.h.id}|${x.it.id}|done">تعیین تکلیف</button></td>`:""}</tr>`).join("")}
+      </table></div>`
+    :`<div class="note" style="color:var(--ok)">هیچ موردِ بازی نمانده.</div>`}
+   <div class="note">هر مورد یک بار شمرده می‌شود، حتی اگر چند شیفت منتقل شده باشد.
+    «دست‌به‌دست» می‌گوید چند شیفت است که کسی تعیین تکلیفش نکرده.</div>
+  </div>
+
+  <div class="card"><h3>تاریخچه</h3>
+   ${(S.handover||[]).length?`<div class="scrollx"><table>
+     <tr><th>تاریخ</th><th>شیفت</th><th>تحویل‌دهنده</th><th>مورد</th><th>باز</th><th>تحویل‌گیرنده</th></tr>
+     ${(S.handover||[]).slice().sort((a,b)=>String(b.date).localeCompare(a.date)).slice(0,30)
+       .map(h=>`<tr><td>${tdJs(h.date)}</td><td>${esc(h.shift)}</td><td>${esc(h.byName||"—")}</td>
+        <td>${fa((h.items||[]).length)}</td><td>${fa(hvOpen(h).length)}</td>
+        <td>${h.ack?esc(h.ack.byName||"ثبت شد"):'<span style="color:var(--warn)">تحویل نگرفته</span>'}</td></tr>`).join("")}
+    </table></div>`:`<div class="note">هنوز تحویلی ثبت نشده.</div>`}
+  </div>`;
+}
+
 function vOpMon(){
   const ym=bfYM(), D=opmData(ym);
   const cv=r=>r.cover==null?'<span class="m">—</span>'
@@ -8433,7 +8633,7 @@ function vOpMon(){
   return `${/* انتخاب ماه، همان سبکِ گزارش جامع بچینگ */""}
   <div class="card"><h3>ماه گزارش</h3>
    <div class="chips">${bfMonths(14).map(y=>`<button class="chip ${y===ym?"on":""}" data-bfym="${esc(y)}">${ymLabel(y)}</button>`).join("")}</div>
-   <div class="note">دامنه: فقط اوپراتورهای بچینگ. بازه: ${tdJ(D.f)} تا ${tdJ(D.t)}.</div></div>
+   <div class="note">دامنه: فقط اوپراتورهای بچینگ. بازه: ${tdJs(D.f)} تا ${tdJs(D.t)}.</div></div>
 
   <div class="card"><h3>عملکرد از روی رکوردها</h3>
    ${D.has?`<div class="scrollx"><table>
@@ -8481,7 +8681,7 @@ function vOpMon(){
    ${D.rows.filter(r=>ev(r.id)).map(r=>{ const e=ev(r.id);
      return `<div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:10px">
       <div style="font-weight:600">${esc(r.name)}</div>
-      <div class="m">${fa(e.n||0)} پیام خوانده شد • ${tdJ(String(e.at||"").slice(0,10)||todayISO())}</div>
+      <div class="m"><span class="tag">${fa(e.n||0)} پیام</span> <span class="tag">${tdJs(localISO(new Date(+e.at||Date.now())))}</span></div>
       <div style="margin-top:6px;white-space:pre-wrap">${esc(cleanMd(e.text||""))}</div></div>`;}).join("")}
    <div class="note">این بخش را مدل نوشته، نه برنامه. عددهای جدولِ بالا از رکوردها می‌آید؛
     اینجا فقط خوانشِ متنِ پیام‌هاست و پیش از ارائه به مدیر باید خودت آن را بخوانی.</div>
@@ -10072,6 +10272,16 @@ document.addEventListener("click",async e=>{
   if(b.dataset.monym){ LS.set("monYM",b.dataset.monym); render(); return; }
   if(b.dataset.bfym){ LS.set("bfYM",b.dataset.bfym); render(); return; }
   if(b.id==="bfOut"){ await bfShare(); return; }
+  if(b.dataset.hvsh){ LS.set("hvShift",b.dataset.hvsh); render(); return; }
+  if(b.dataset.hvnew||b.dataset.hvedit){ hvCompose(LS.get("hvDate",todayISO()),LS.get("hvShift",hvShifts()[0])); return; }
+  if(b.id==="hvAdd"){ const H=window.__hv; if(H){ H.items.push({id:uid(),src:"",kind:"other",
+      machineId:"",t:"",st:"open",note:"دستی",hops:0}); hvDraw(); } return; }
+  if(b.id==="hvOk"){ const H=window.__hv; if(!H) return;
+    const items=hvCollect(), note=(document.getElementById("hvNote")||{}).value||"";
+    if(!items.length&&!String(note).trim()){ alert("دست‌کم یک مورد یا یک توضیح لازم است."); return; }
+    await hvSave(H.d,H.sh,items,note); window.__hv=null; modalClose(); render(); return; }
+  if(b.dataset.hvack){ await hvAck(b.dataset.hvack); return; }
+  if(b.dataset.hvset){ const [h,i,st]=b.dataset.hvset.split("|"); await hvSet(h,i,st); return; }
   if(b.id==="opmRun"){ b.disabled=true; try{ await opmRun(bfYM()); } finally{ b.disabled=false; } return; }
   if(b.id==="opmClr"){ await opmClear(bfYM()); return; }
   if(b.id==="monOut"){ const ym=LS.get("monYM","")||monYMs()[0]||lastYM(), D=monData(ym);
@@ -17481,7 +17691,7 @@ render(); load();
     parts: "قطعه", returns: "بتن برگشتی", silos: "شمارش سیلو", counts: "شمارش مواد", receipts: "ورود مصالح", scores: "کسری کارکرد", norms: "نُرم", pumpjobs: "پمپاژ",
     att: "حضور و غیاب", washes: "شستشو", jobs: "کار محوطه", tasks: "کار", incidents: "حادثه", stops: "توقف تولید", log: "سابقه‌ی دستگاه", notes: "یادداشت", ideas: "ایده",
     check: "مورد چک‌لیست", ticks: "تیک چک‌لیست", rem: "یادآوری", tires: "لاستیک", mixes: "طرح اختلاط", batches: "بچ", calib: "کالیبراسیون", reports: "گزارش", looks: "بازدید ظاهری",
-    opeval: "ارزیابی ماهانه‌ی اوپراتور", smsSeg: "قطعه‌ی پیامک", cases: "پرونده‌ی توقف", verif: "تطبیق GPS", aiLog: "سابقه‌ی دستیار", lex: "الگوی آموخته", pdocs: "سند مقطع پمپ", msum: "آمار دستی ماه" };
+    handover: "تحویل و تحول شیفت", opeval: "ارزیابی ماهانه‌ی اوپراتور", smsSeg: "قطعه‌ی پیامک", cases: "پرونده‌ی توقف", verif: "تطبیق GPS", aiLog: "سابقه‌ی دستیار", lex: "الگوی آموخته", pdocs: "سند مقطع پمپ", msum: "آمار دستی ماه" };
   var snap = {}, stack = [], gid = 0, undoing = false, tm = 0, MAXG = 40;
   function strip(r) { var o = Object.assign({}, r); delete o.u; return JSON.stringify(o); }
   function resnap(col) { var m = {}, a = S[col] || [], i; for (i = 0; i < a.length; i++) if (a[i] && a[i].id != null) m[a[i].id] = strip(a[i]); snap[col] = m; }
