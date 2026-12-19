@@ -1386,7 +1386,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.9.7";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="1.9.8";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -8521,10 +8521,19 @@ function kpiData(f,t){
   const noDue=PM.filter(x=>!x.due).length;
   const late=(S.tasks||[]).filter(x=>x.kind==="pm"&&x.status!=="done"&&x.due&&days(x.due,todayISO())<0);
 
+  /* فایل ماهانه‌ی «اعزام به تعمیرگاه» در گزارش ماهانه شمرده می‌شود ولی
+     رکورد خرابی در اپ نمی‌سازد. پس شاخص‌های زیر آن تعمیرها را نمی‌بینند.
+     اینجا فقط شمرده می‌شود تا بشود گفت عدد چقدر ناقص است — نه برای جمع
+     کردن با آن، چون تعمیری که هم پیامک شده و هم در فایل است دو بار
+     شمرده می‌شود و عدد بدتر از الان خراب می‌شد. */
+  const wsRows=(S.mrsrc||[]).filter(x=>x.kind==="ws"&&Array.isArray(x.data))
+    .flatMap(x=>x.data).filter(r=>r&&r.date&&inR(r.date,f,t));
+
   const avail=planMin>0?+(100*(planMin-unpMin)/planMin).toFixed(1):null;
   const dstop=planMin>0?+(100*unpMin/planMin).toFixed(1):null;
 
   return {f,t,D,nM:M.length,planMin,unpMin,unp:unp.length,pln:pln.length,other,
+    wsOnly:wsRows.length,
     avail,dstop,mttr,nCase:CS.length,capped,mtbf,nFault:FL.length,
     pmDone:PM.length,pmOn:onT.length,pmNoDue:noDue,pmLate:late.length,
     pmPct:PM.length-noDue>0?Math.round(100*onT.length/(PM.length-noDue)):null};
@@ -8549,6 +8558,10 @@ function kpiExtra(){
          <td>${fa(Math.round(K.planMin/60))} ساعت</td></tr></table></div>
    <div class="note">زمان برنامه‌ریزی‌شده = ماشین فعال × روز × ساعت در شبانه‌روز.
     ساعت را از تنظیمات می‌شود عوض کرد؛ پیش‌فرض ۲۴ است چون کارخانه شبانه‌روزی کار می‌کند.</div>
+   ${K.wsOnly?`<div class="note" style="color:var(--warn)">
+     <b>این شاخص‌ها تصویر کامل نیستند.</b> ${fa(K.wsOnly)} سطر «اعزام به تعمیرگاه»
+     در فایل ماهانه‌ی همین بازه هست که رکورد خرابی در اپ ندارد، پس در MTTR و MTBF
+     و نرخ توقف شمرده نشده. آن تعمیرها در گزارش ماهانه هستند، اینجا نه.</div>`:""}
    <div class="note">از ${fa(K.unp+K.pln+K.other)} توقف ثبت‌شده: ${fa(K.unp)} ناخواسته،
     ${fa(K.pln)} برنامه‌ریزی‌شده، ${fa(K.other)} نه این و نه آن
     (نبود مأموریت یا راننده — ماشین آماده بوده ولی کاری نبوده، پس در نرخ توقف نمی‌آید).</div>
@@ -8565,7 +8578,8 @@ function kpiExtra(){
     "جمع مدت پرونده‌های بسته‌شده ÷ شمار آنها",
     `بر پایه‌ی ${fa(K.nCase)} پرونده‌ی بسته. مدت هر پرونده سقف ۴۸ ساعت دارد`
     +(K.capped?`، و ${fa(K.capped)} پرونده به این سقف خورده — یعنی MTTR واقعی بیشتر است.`:`.`)
-    +` پرونده‌ی هنوز باز شمرده نمی‌شود.`,
+    +` پرونده‌ی هنوز باز شمرده نمی‌شود.`
+    +(K.wsOnly?` تعمیرهایی که فقط در فایل ماهانه‌ی تعمیرگاه هستند (${fa(K.wsOnly)} سطر) اینجا نیستند.`:``),
     K.mttr===null?null:K.mttr<=24*60)}
 
   ${card("MTBF — میانگین کارکرد بین خرابی‌ها",K.mtbf===null?null:+(K.mtbf/60).toFixed(1),"ساعت",
@@ -8573,14 +8587,16 @@ function kpiExtra(){
     "(زمان برنامه‌ریزی‌شده − توقف ناخواسته) ÷ شمار خرابی",
     `بر پایه‌ی ${fa(K.nFault)} خرابی. «زمان کارکرد» از زمان برنامه‌ریزی‌شده درمی‌آید،
      نه از ساعت‌کارکرد واقعی موتور — چون ساعت‌کارکرد در رکوردها ثبت نمی‌شود.
-     پس این عدد برای مقایسه‌ی ماه‌ها خوب است، نه برای مقایسه با عدد سازنده.`,
+     پس این عدد برای مقایسه‌ی ماه‌ها خوب است، نه برای مقایسه با عدد سازنده.`
+    +(K.wsOnly?` ضمناً ${fa(K.wsOnly)} تعمیرِ فایل ماهانه در شمار خرابی‌ها نیامده، پس MTBF واقعی کمتر است.`:``),
     K.mtbf===null?null:true)}
 
   ${card("نرخ توقف",K.dstop,"٪",
     "چند درصد از زمان قابل بهره‌برداری، به توقف ناخواسته رفته.",
     "توقف ناخواسته ÷ زمان برنامه‌ریزی‌شده × ۱۰۰",
     `توقف ناخواسته یعنی ${KPI_UNPLAN.map(esc).join("، ")}.
-     شست‌وشو و تعمیرات برنامه‌ریزی‌شده در این عدد نمی‌آیند.`,
+     شست‌وشو و تعمیرات برنامه‌ریزی‌شده در این عدد نمی‌آیند.
+     فقط توقف‌هایی که روزانه ثبت شده‌اند؛ خوابی که فقط در فایل ماهانه است، نه.`,
     K.dstop===null?null:K.dstop<=15)}
 
   ${card("شاخص انجام سرویس به‌موقع",K.pmPct,"٪",
