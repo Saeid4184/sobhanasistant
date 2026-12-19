@@ -1412,7 +1412,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.9.5";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="1.9.6";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -8545,6 +8545,133 @@ function hvCollect(){
     .map(x=>{ const y=Object.assign({},x); delete y.pick; return y; });
 }
 
+/* ===================== شاخص‌های کلیدی (بند ۱۳ سند) =====================
+   سند صریح است: «برای هر شاخص تعریف، فرمول، داده موردنیاز و محدودیت محاسبه
+   مشخص باشد. اگر اطلاعات کافی وجود ندارد، به‌جای تولید عدد اشتباه، وضعیت
+   داده ناکافی نمایش داده شود.» پس هر شاخص کنار عددش می‌گوید از کجا آمده،
+   و اگر داده‌اش کم باشد عدد نمی‌دهد. */
+
+/* توقف‌هایی که ماشین را از دسترس خارج می‌کنند، در برابر آنهایی که نه.
+   «نبود مأموریت» و «نبود راننده» ماشین را خراب نمی‌کند — ماشین آماده بوده
+   ولی کاری نبوده. این دو در نرخ توقف نمی‌آیند وگرنه عدد دروغ می‌شود. */
+const KPI_UNPLAN=["خرابی فنی","خرابی","انتظار قطعه","کمبود سوخت","مشکلات عملیاتی"];
+const KPI_PLAN=["تعمیرات برنامه‌ریزی‌شده","شست‌وشو"];
+const KPI_HRS=()=>{ const c=LS.get("cfg",{})||{}; const h=+c.kpiHours;
+  return h>0&&h<=24?h:24; };   /* بند ۲ سند: کارخانه شبانه‌روزی است */
+
+function kpiData(f,t){
+  const D=Math.max(1,days(t,f)+1);
+  const M=(S.machines||[]).filter(m=>m.active!==false);
+  const planMin=M.length*D*KPI_HRS()*60;
+
+  const ST=(S.stops||[]).filter(x=>inR(x.date,f,t));
+  const unp=ST.filter(x=>KPI_UNPLAN.includes(String(x.cat||"")));
+  const pln=ST.filter(x=>KPI_PLAN.includes(String(x.cat||"")));
+  const other=ST.length-unp.length-pln.length;
+  const unpMin=sumBy(unp,x=>+x.min||0);
+
+  /* MTTR از پرونده‌های بسته‌ی توقف/خرابی. مدت در خود رکورد است و سقف ۴۸ ساعت
+     دارد، پس خوابِ طولانی‌تر کمتر از واقع شمرده می‌شود — همین‌جا گفته می‌شود. */
+  const CS=(S.cases||[]).filter(c=>c.kind==="توقف / خرابی"&&c.closedAt
+    &&inR(localISO(new Date(c.openedAt)),f,t));
+  const capped=CS.filter(c=>+c.dur>=48*60).length;
+  const mttr=CS.length?Math.round(sumBy(CS,c=>+c.dur||0)/CS.length):null;
+
+  const FL=(S.faults||[]).filter(x=>inR(x.date,f,t));
+  /* MTBF: زمان کارکرد تقسیم بر شمار خرابی. «زمان کارکرد» همان زمان
+     برنامه‌ریزی‌شده منهای توقف ناخواسته است، نه ساعت‌کارکرد واقعی موتور —
+     چون ساعت‌کارکرد در رکوردها نیست. */
+  const mtbf=FL.length?Math.round((planMin-unpMin)/FL.length):null;
+
+  /* سرویس به‌موقع: سررسیدی که انجام شد از روی فاصله‌ی دوره بازسازی می‌شود،
+     چون پس از انجام، سررسید جلو می‌رود و اصلش ذخیره نمی‌ماند. */
+  const PM=(S.tasks||[]).filter(x=>x.kind==="pm"&&x.lastDone&&inR(x.lastDone,f,t));
+  const onT=PM.filter(x=>{ const met=+x.interval>0?addDays(x.due,-(+x.interval)):x.due;
+    return met?days(x.lastDone,met)<=0:false; });   /* انجام در موعد یا پیش از آن */
+  const noDue=PM.filter(x=>!x.due).length;
+  const late=(S.tasks||[]).filter(x=>x.kind==="pm"&&x.status!=="done"&&x.due&&days(x.due,todayISO())<0);
+
+  const avail=planMin>0?+(100*(planMin-unpMin)/planMin).toFixed(1):null;
+  const dstop=planMin>0?+(100*unpMin/planMin).toFixed(1):null;
+
+  return {f,t,D,nM:M.length,planMin,unpMin,unp:unp.length,pln:pln.length,other,
+    avail,dstop,mttr,nCase:CS.length,capped,mtbf,nFault:FL.length,
+    pmDone:PM.length,pmOn:onT.length,pmNoDue:noDue,pmLate:late.length,
+    pmPct:PM.length-noDue>0?Math.round(100*onT.length/(PM.length-noDue)):null};
+}
+
+function kpiExtra(){
+  const {f,t}=repRange(), K=kpiData(f,t);
+  const NA='<span style="color:var(--warn)">داده ناکافی</span>';
+  const card=(ttl,val,unit,def,fml,lim,ok)=>`
+    <div class="card"><h3>${ttl}</h3>
+      <div style="font-size:1.6em;font-weight:700;color:${ok===null?"var(--warn)":ok?"var(--ok)":"var(--bad)"}">
+        ${val===null?NA:fa(val)+(unit?" "+unit:"")}</div>
+      <div class="note"><b>تعریف:</b> ${def}</div>
+      <div class="note"><b>فرمول:</b> ${fml}</div>
+      <div class="note" style="color:var(--warn)"><b>محدودیت:</b> ${lim}</div></div>`;
+
+  return `${repChips()}
+  <div class="card"><h3>پایه‌ی محاسبه</h3>
+   <div class="scrollx"><table>
+     <tr><th>ماشین فعال</th><th>روز</th><th>ساعت در شبانه‌روز</th><th>زمان برنامه‌ریزی‌شده</th></tr>
+     <tr><td>${fa(K.nM)}</td><td>${fa(K.D)}</td><td>${fa(KPI_HRS())}</td>
+         <td>${fa(Math.round(K.planMin/60))} ساعت</td></tr></table></div>
+   <div class="note">زمان برنامه‌ریزی‌شده = ماشین فعال × روز × ساعت در شبانه‌روز.
+    ساعت را از تنظیمات می‌شود عوض کرد؛ پیش‌فرض ۲۴ است چون کارخانه شبانه‌روزی کار می‌کند.</div>
+   <div class="note">از ${fa(K.unp+K.pln+K.other)} توقف ثبت‌شده: ${fa(K.unp)} ناخواسته،
+    ${fa(K.pln)} برنامه‌ریزی‌شده، ${fa(K.other)} نه این و نه آن
+    (نبود مأموریت یا راننده — ماشین آماده بوده ولی کاری نبوده، پس در نرخ توقف نمی‌آید).</div>
+  </div>
+
+  ${card("درصد آماده‌به‌کاری ناوگان",K.avail,"٪",
+    "چند درصد از زمان قابل بهره‌برداری، ناوگان آماده‌ی کار بوده.",
+    "(زمان برنامه‌ریزی‌شده − توقف ناخواسته) ÷ زمان برنامه‌ریزی‌شده × ۱۰۰",
+    "فقط توقف‌هایی شمرده می‌شود که ثبت شده‌اند. توقفی که کسی ثبت نکرده، عدد را بالاتر از واقع نشان می‌دهد.",
+    K.avail===null?null:K.avail>=85)}
+
+  ${card("MTTR — میانگین زمان تعمیر",K.mttr===null?null:+(K.mttr/60).toFixed(1),"ساعت",
+    "از لحظه‌ای که ماشین می‌خوابد تا لحظه‌ای که به خط برمی‌گردد.",
+    "جمع مدت پرونده‌های بسته‌شده ÷ شمار آنها",
+    `بر پایه‌ی ${fa(K.nCase)} پرونده‌ی بسته. مدت هر پرونده سقف ۴۸ ساعت دارد`
+    +(K.capped?`، و ${fa(K.capped)} پرونده به این سقف خورده — یعنی MTTR واقعی بیشتر است.`:`.`)
+    +` پرونده‌ی هنوز باز شمرده نمی‌شود.`,
+    K.mttr===null?null:K.mttr<=24*60)}
+
+  ${card("MTBF — میانگین کارکرد بین خرابی‌ها",K.mtbf===null?null:+(K.mtbf/60).toFixed(1),"ساعت",
+    "به‌طور میانگین چقدر کار می‌شود تا یک خرابی پیش بیاید.",
+    "(زمان برنامه‌ریزی‌شده − توقف ناخواسته) ÷ شمار خرابی",
+    `بر پایه‌ی ${fa(K.nFault)} خرابی. «زمان کارکرد» از زمان برنامه‌ریزی‌شده درمی‌آید،
+     نه از ساعت‌کارکرد واقعی موتور — چون ساعت‌کارکرد در رکوردها ثبت نمی‌شود.
+     پس این عدد برای مقایسه‌ی ماه‌ها خوب است، نه برای مقایسه با عدد سازنده.`,
+    K.mtbf===null?null:true)}
+
+  ${card("نرخ توقف",K.dstop,"٪",
+    "چند درصد از زمان قابل بهره‌برداری، به توقف ناخواسته رفته.",
+    "توقف ناخواسته ÷ زمان برنامه‌ریزی‌شده × ۱۰۰",
+    `توقف ناخواسته یعنی ${KPI_UNPLAN.map(esc).join("، ")}.
+     شست‌وشو و تعمیرات برنامه‌ریزی‌شده در این عدد نمی‌آیند.`,
+    K.dstop===null?null:K.dstop<=15)}
+
+  ${card("شاخص انجام سرویس به‌موقع",K.pmPct,"٪",
+    "از سرویس‌هایی که در این بازه انجام شد، چند درصد سر موعد بود.",
+    "سرویس‌های انجام‌شده در موعد ÷ کل سرویس‌های انجام‌شده × ۱۰۰",
+    `بر پایه‌ی ${fa(K.pmDone)} سرویس انجام‌شده`
+    +(K.pmNoDue?`، که ${fa(K.pmNoDue)} تای آنها سررسید نداشت و شمرده نشد`:``)
+    +`. سررسیدی که انجام شد از روی فاصله‌ی دوره بازسازی می‌شود، چون پس از انجام
+      سررسید جلو می‌رود. سرویسی که هنوز انجام نشده در این عدد نیست`
+    +(K.pmLate?` — ${fa(K.pmLate)} سرویس عقب‌افتاده‌ی باز هست.`:`.`),
+    K.pmPct===null?null:K.pmPct>=80)}
+
+  <div class="card"><h3>شاخص عملکرد رانندگان</h3>
+   <div class="note">سند خواسته که این شاخص «بدون قضاوت بر اساس داده‌های ناقص» باشد
+    و «سیستم نباید صرفاً بر اساس تعداد مأموریت درباره عملکرد راننده قضاوت کند».
+    عددِ یکجا برای راننده نمی‌سازیم، چون شرایط مأموریت، نوع خودرو و محدودیت‌های
+    عملیاتی در رکوردها نیست و هر عددی ناعادلانه می‌شود.
+    به جایش کارنامه‌ی تفکیک‌شده در تب «عملکرد پرسنل و ماشین‌آلات» هست.</div>
+  </div>`;
+}
+
 function vHand(){
   const d=LS.get("hvDate",todayISO()), sh=LS.get("hvShift",hvShifts()[0]);
   const mine=hvFind(d,sh), prevSh=hvPrev(sh);
@@ -8714,7 +8841,7 @@ svg{max-width:100%;height:auto}@media print{body{background:#fff}}</style></head
 /* زیربخش «مغایرت بین واحدها» فقط برای نقشی دیده می‌شود که به هر دو واحد
    دسترسی دارد؛ برای راننده و اوپراتور نه چیپ آن هست و نه صفحه‌اش باز می‌شود. */
 const xdOk=()=>roleDoms().length>1;
-function vRep(){const sub={mgmt:vMgmt,bfull:vBatchFull,opm:vOpMon,viz:vViz,out:vOut,edit:vEdit,sum:vRepSum,month:vMonth,dump:vDumpRep,cmp:vCmp,kpi:vKpi,fuel:vFuelEff,exp:vExp,exc:vExc,recon:vRecon,ops:vOps,pvs:vPlanVs,pump:vPump,parts:vParts,ret:vRet,tire:vTireRep,xd:vXdisc}[rsub]||vRepSum;
+function vRep(){const sub={mgmt:vMgmt,bfull:vBatchFull,kpi:vKpi,opm:vOpMon,viz:vViz,out:vOut,edit:vEdit,sum:vRepSum,month:vMonth,dump:vDumpRep,cmp:vCmp,kpi:vKpi,fuel:vFuelEff,exp:vExp,exc:vExc,recon:vRecon,ops:vOps,pvs:vPlanVs,pump:vPump,parts:vParts,ret:vRet,tire:vTireRep,xd:vXdisc}[rsub]||vRepSum;
   if(rsub==="xd"&&!xdOk()) return `<div class="card"><div class="empty">این بخش در دسترسی شما نیست.</div></div>`;
   const subs=RSUBS.filter(([k])=>k!=="xd"||xdOk());
   const op=xdOk()?xOpenCount():0;
@@ -8741,7 +8868,8 @@ function vKpi(){const t=todayISO(), CD=curDom(), m=metrics(addDays(t,-29),t,CD),
    <div class="note" style="margin-top:6px">«—» یعنی هنوز داده کافی ثبت نشده.</div></div>
    <div class="card"><details><summary>تنظیم هدف‌ها</summary><div class="grid2">
     ${KPIS.map(K=>`<div><label>${K.n} (${K.u})</label><input id="kt_${K.k}" type="text" inputmode="decimal" value="${kpiTarget(K.k)}"></div>`).join("")}</div>
-    <div class="row" style="margin-top:9px"><button class="primary" id="saveKpi">ذخیره هدف‌ها</button></div></details></div>`;}
+    <div class="row" style="margin-top:9px"><button class="primary" id="saveKpi">ذخیره هدف‌ها</button></div></details></div>`
+    +kpiExtra();}   /* شاخص‌های بند ۱۳ سند، هرکدام با تعریف و فرمول و محدودیت */
 function relRows(n,dm){const t=todayISO(), f=addDays(t,-(n-1));
   return domOnly(S.machines,dm||curDom()).map(m=>{const fs=S.faults.filter(x=>x.machineId===m.id&&inR(x.date,f,t)), fixed=fs.filter(x=>x.status==="fixed"&&+x.downH>0);
     const repair=sumBy(S.faults.filter(x=>x.machineId===m.id&&x.status==="fixed"&&inR(x.fixedDate||x.date,f,t)),x=>x.cost)+sumBy(S.log.filter(l=>l.machineId===m.id&&l.kind!=="fault"&&inR(l.date,f,t)),l=>l.cost);
