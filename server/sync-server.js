@@ -40,6 +40,28 @@ const tkey = (c, id) => c + "\u0000" + id;
 /* ---------- فایل دسترسی کاربران ---------- */
 /* مجموعه‌هایی که کاربر محدود برای کار کردن لازم دارد. بیش از این به او داده نمی‌شود. */
 const OWN_COLS = { sheets: 1, machines: 1, contacts: 1, users: 1, norms: 1, trips: 1, fuel: 1, stops: 1, log: 1, scores: 1, opprod: 1, faults: 1 };
+/* گفت‌وگو و مرخصی به دستگاه و بخش وابسته نیستند، پس قاعده‌های machineId و sec
+   به آنها نمی‌خورد و پیش از این هر دو برای کاربر محدود رد می‌شدند. قاعده‌ی
+   خودشان را دارند و برای هر نوع کاربر محدود یکسان کار می‌کند:
+     chat   — پیامی که خودش فرستاده یا برای خودش است (by یا to).
+     leaves — درخواستی که خودش داده؛ تصمیم تأییدکننده روی همان رکورد می‌نشیند
+              پس جواب هم به او می‌رسد، بی‌آنکه درخواست دیگران را ببیند.
+   نوشتن تنگ‌تر از خواندن است: کسی نمی‌تواند پیام یا درخواست به نام دیگری
+   بفرستد، و رکورد تصمیم‌گرفته‌شده‌ی مرخصی را هم نمی‌تواند دوباره بنویسد. */
+function personalAllowed(u, col, r, forWrite) {
+  const me = String(u.uid || "");
+  if (!me) return false;
+  if (col === "chat") {
+    const by = String(r.by || ""), to = String(r.to || "");
+    return forWrite ? by === me : (by === me || to === me);
+  }
+  if (col === "leaves") {
+    if (String(r.by || "") !== me) return false;
+    if (forWrite && r.st && r.st !== "wait" && r.st !== "back") return false;
+    return true;
+  }
+  return null;                                   /* مجموعه‌ی دیگر: قاعده‌ی خودش */
+}
 const USERS_FILE = process.env.USERS_FILE || path.join(DIR, "sync-users.json");
 let acl = null, aclAt = 0;
 
@@ -99,6 +121,10 @@ function who(req) {
 function allowed(u, col, r, forWrite) {
   if (!u || u.full) return true;
   if (!r || typeof r !== "object") return false;
+  if (col === "chat" || col === "leaves") {
+    const v = personalAllowed(u, col, r, forWrite);
+    if (v !== null) return v;
+  }
   if (u.own || (forWrite && u.ownw)) {
     const mw = forWrite ? (u.machw || []) : u.mach;
     if (!OWN_COLS[col]) return false;
