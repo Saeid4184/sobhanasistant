@@ -144,13 +144,17 @@ async function askUpstream(prompt, maxTok) {
     headers = { "content-type": "application/json", "x-relay-token": AI_KEY };
     body = { prompt, max: mt };
   } else if (AI_FORMAT === "anthropic") {
-    if (!/\/v1\/messages$/.test(url)) url += "/v1/messages";
+    if (!/\/messages$/.test(url))
+      url += /\/(v\d[^/]*|anthropic)$/.test(url) ? "/messages" : "/v1/messages";
     headers = { "content-type": "application/json", "x-api-key": AI_KEY,
                 "anthropic-version": "2023-06-01" };
     body = { model: AI_MODEL || "claude-sonnet-4-5", max_tokens: mt,
              messages: [{ role: "user", content: prompt }] };
   } else {
-    if (!/\/chat\/completions$/.test(url)) url += "/v1/chat/completions";
+    /* آدرس بعضی سرویس‌ها خودش نسخه را دارد (گوگل: /v1beta/openai)،
+       پس /v1 دوباره چسبانده نمی‌شود. */
+    if (!/\/chat\/completions$/.test(url))
+      url += /\/(v\d[^/]*|openai)$/.test(url) ? "/chat/completions" : "/v1/chat/completions";
     headers = { "content-type": "application/json", "authorization": "Bearer " + AI_KEY };
     body = { model: AI_MODEL || "gpt-4o-mini", max_tokens: mt,
              messages: [{ role: "user", content: prompt }] };
