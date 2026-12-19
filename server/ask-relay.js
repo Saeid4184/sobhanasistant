@@ -98,6 +98,16 @@ http.createServer(async (req, res) => {
       url += /\/(v\d[^/]*|anthropic)$/.test(url) ? "/messages" : "/v1/messages";
     headers = { "content-type": "application/json", "x-api-key": AI_KEY, "anthropic-version": "2023-06-01" };
     payload = { model: AI_MODEL || "claude-sonnet-4-5", max_tokens: mt, messages: [{ role: "user", content: prompt }] };
+  } else if (AI_FMT === "gemini") {
+    /* درگاه بومی گوگل. کلیدهای تازه‌ی AQ. روی درگاه سازگار با OpenAI گاهی
+       رد می‌شوند؛ این مسیر همیشه آنها را می‌پذیرد. مدل در خودِ آدرس می‌آید. */
+    const mdl = AI_MODEL || "gemini-flash-latest";
+    if (!/:generateContent$/.test(url))
+      url = url.replace(/\/openai$/, "").replace(/\/models(\/.*)?$/, "")
+          + "/models/" + encodeURIComponent(mdl) + ":generateContent";
+    headers = { "content-type": "application/json", "x-goog-api-key": AI_KEY };
+    payload = { contents: [{ role: "user", parts: [{ text: prompt }] }],
+                generationConfig: { maxOutputTokens: mt } };
   } else {
     /* آدرس بعضی سرویس‌ها خودش نسخه را دارد (گوگل: /v1beta/openai)،
        پس /v1 دوباره چسبانده نمی‌شود. */
@@ -118,7 +128,9 @@ http.createServer(async (req, res) => {
       return json(502, { ok: false, error: "سرویس هوش مصنوعی کد " + r.status + (m ? ": " + String(m).slice(0, 200) : "") });
     }
     if (!j) return json(502, { ok: false, error: "پاسخ سرویس JSON نبود" });
-    const text = AI_FMT === "anthropic"
+    const text = AI_FMT === "gemini"
+      ? ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x && x.text || "").join("").trim()
+      : AI_FMT === "anthropic"
       ? (j.content || []).map(c => c && c.text || "").join("").trim()
       : ((((j.choices || [])[0] || {}).message || {}).content || "");
     if (!String(text).trim()) return json(502, { ok: false, error: "پاسخ سرویس خالی بود" });
