@@ -20,7 +20,9 @@ const BIND    = process.env.BIND || "0.0.0.0";
 const AI_URL  = process.env.AI_URL   || "";
 const AI_KEY  = process.env.AI_KEY   || "";
 const AI_MODEL= process.env.AI_MODEL || "";
-const AI_FMT  = (process.env.AI_FORMAT || "openai").toLowerCase();
+/* کامنتِ ته خط در EnvironmentFile جزو مقدار خوانده می‌شود؛
+   پس تا اولین فاصله یا # بریده می‌شود تا یک اشتباه تایپی سرویس را نخواباند. */
+const AI_FMT  = (process.env.AI_FORMAT || "openai").toLowerCase().trim().split(/[\s#]/)[0];
 const MAXTOK  = +(process.env.AI_MAX_TOKENS || 4096);
 const TIMEOUT = +(process.env.AI_TIMEOUT_S || 120) * 1000;
 const MAXCH   = +(process.env.AI_MAX_CHARS || 120000);
@@ -63,8 +65,12 @@ const peer = req => String(req.socket.remoteAddress || "").replace(/^::ffff:/, "
 http.createServer(async (req, res) => {
   const json = (c, o) => { res.writeHead(c, { "content-type": "application/json; charset=utf-8" }); res.end(JSON.stringify(o)); };
 
-  if (req.url === "/health" && req.method === "GET")
-    return json(200, { ok: true, format: AI_FMT, model: AI_MODEL || "(پیش‌فرض)", allow: ALLOW.length || "همه" });
+  if (req.url === "/health" && req.method === "GET") {
+    /* بدون رمز فقط «زنده‌ام». نام مدل و قالب سرویس به هر رهگذری گفته نمی‌شود. */
+    if ((req.headers["x-relay-token"] || "") !== TOKEN) return json(200, { ok: true });
+    return json(200, { ok: true, format: AI_FMT, model: AI_MODEL || "(پیش‌فرض)",
+      allow: ALLOW.length ? ALLOW.length : "همه" });
+  }
 
   if (req.url !== "/ask" || req.method !== "POST") return json(404, { ok: false, error: "مسیر نادرست" });
 
