@@ -1412,9 +1412,9 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.9.2";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
-const COLS=["sheets","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
-const S={sheets:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
+const APP_BUILD="1.9.4";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const COLS=["sheets","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
+const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
 
 const LS={
@@ -3167,8 +3167,10 @@ function smsRule(body){const t=toEn(body||"").replace(/(\d{1,2})\s*[:،,.٫]\s*(
   const isFuel=/سوخت|گازوئیل|گازوييل|گازوییل|جایگاه سوخت|پمپ بنزین/.test(t)||(/\d\s*(?:لیتر|ليتر)/.test(t)&&/مبلغ|تومان/.test(t));
   let liters=null, fromT=null, toT=null;
   const lt=/(\d+(?:[.,٫]\d+)?)\s*(?:لیتر|ليتر|lit)/.exec(t); if(lt) liters=parseFloat(lt[1].replace(/[,٫]/,"."));
-  if(isFuel||/ساعت/.test(t)){
-    const rg=/(?:از\s*)?(?:ساعت\s*)?(\d{1,2})(?:[:.٫](\d{1,2}))?\s*(?:تا|الی|لغایت|-)\s*(?:ساعت\s*)?(\d{1,2})(?:[:.٫](\d{1,2}))?/.exec(t);
+  /* «تعمیر شد از ۱۲ تا ۱۵» واژه‌ی «ساعت» ندارد ولی بازه‌ی ساعت است.
+     واحد پس از عدد («از ۳ تا ۵ تن») جلوی اشتباه گرفتن مقدار با ساعت را می‌گیرد. */
+  if(isFuel||/ساعت|صبح|عصر|ظهر|شب|تعمیر|توقف|خواب|معطل|ایستاد/.test(t)){
+    const rg=/(?:از\s*)?(?:ساعت\s*)?(\d{1,2})(?:[:.٫](\d{1,2}))?\s*(?:تا|الی|لغایت|-)\s*(?:ساعت\s*)?(\d{1,2})(?:[:.٫](\d{1,2}))?(?!\s*(?:تن|متر|مکعب|نفر|دستگاه|سرویس|کیسه|لیتر|ليتر|کیلو|درصد|بار|نوبت))/.exec(t);
     if(rg&&+rg[1]<24&&+rg[3]<24){const a=+rg[1]*60+(+rg[2]||0), b=+rg[3]*60+(+rg[4]||0); let d=b-a; if(d<0)d+=1440;
       if(d>0&&d<=960){ fromT=pad2n(rg[1])+":"+pad2n(rg[2]||0); toT=pad2n(rg[3])+":"+pad2n(rg[4]||0); if(minutes==null) minutes=d; }}}
   /* ساعتِ اعلام‌شده در متن، وقتی بازه نیست: «ساعت ۱۶:۰۰ از خط خارج شد».
@@ -3183,7 +3185,7 @@ function smsRule(body){const t=toEn(body||"").replace(/(\d{1,2})\s*[:،,.٫]\s*(
   if(type==="fault") cause="خرابی";
   if(type==="stop") cause=/ترافیک|راه بسته|مسیر/.test(t)?"ترافیک / مسیر":/صف|معدن|بارگیری/.test(t)?"صف بارگیری / معدن":/پروژه|کارفرما|منتظر/.test(t)?"انتظار در پروژه":
     /سوخت|گازوئیل/.test(t)?"سوخت‌گیری":/پلیس|مدارک|جریمه|توقیف/.test(t)?"مدارک / پلیس راه":/برف|باران|طوفان/.test(t)?"آب و هوا":/نهار|ناهار|استراحت|نماز/.test(t)?"استراحت / غذا":"سایر";
-  return {type,cause,minutes,atT};}
+  return {type,cause,minutes,atT,fromT,toT};}
 /* ---------- تحلیل پیامک: نوع گزارش، دستگاه، و ثبت خودکار ---------- */
 const SMS_BTN={batch:"ثبت در تولید بچینگ",fuel:"ثبت سوخت‌گیری",fault:"ثبت در خرابی‌ها",repaired:"ثبت تعمیر و بستن خرابی",incident:"ثبت در ایمنی",ready:"ثبت آماده‌به‌کار",service:"ثبت سرویس دوره‌ای",svcdue:"ثبت در برنامه‌ی نگهداری",km:"ثبت کیلومتر",att:"ثبت غیبت / مرخصی",need:"ثبت درخواست خرید کالا",wash:"ثبت کارواش",trip:"ثبت سرویس‌ها",job:"ثبت کار محوطه",stopnote:"تأیید توقف"};
 const FA_NUM={"یک":1,"یه":1,"دو":2,"سه":3,"چهار":4,"پنج":5,"شش":6,"شیش":6,"هفت":7,"هشت":8};
@@ -3270,6 +3272,10 @@ const dCause=t=>{ for(const q of DSTOP) if(q[0].test(t)) return q[1]; return "";
    FIXED_RE پیش از قاعده‌های خرابی سنجیده می‌شود و نوع را repaired می‌کند.
    READY_RE جداست و معنای دیگری دارد: کل دستگاه به خط برگشته. فرقشان مهم است —
    تعمیر یک قطعه، دستگاه را لزوماً آماده‌به‌کار نمی‌کند. */
+/* گزارشِ «تعمیر پمپ از ۱۲ تا ۱۵» فعلِ «شد» ندارد ولی تعمیرِ انجام‌شده است:
+   بازه‌ی ساعت یعنی کار شروع و تمام شده. درخواستِ تعمیر از آن جدا می‌شود. */
+const RQ_RE=/نیاز|لازم|باید|بفرست|بیاد|بیاید|درخواست|هماهنگ|اعزام|میشه\s*یه|لطفا/;
+const fixedSpan=(t,fromT,toT)=>!!fromT&&!!toT&&/تعمیر/.test(t)&&!RQ_RE.test(t);
 const FIXED_RE=/تعمیر\S*\s*(?:شد|شده|گردید|تمام)|درست\s*شد|رفع\s*شد|راه\s*افتاد|وصل\s*شد|سالم\s*شد|اوکی\s*شد|(?:عوض|تعویض|نصب|جوش)\s*(?:شد|گردید)/;
 const READY_RE=/آماده\s*(?:سرویس|خدمت)|آماده\s*(?:به|ب)?\s*کار|از\s*تعمیرگاه\s*(?:خارج|بیرون|تحویل)|(?:اومد|آمد|امد|برگشت|وارد شد)\s*(?:به\s*|تو\s*|توی\s*|داخل\s*)?خط|تو\s*خط|توخط/;
 const BREAK_RE=/خراب|شکست|نشت|ترکید|از\s*خط\s*خارج|خارج\s*از\s*خط|روشن\s*نمی|خاموش\s*کرد|نقص\s*فنی|قطعی\s*برق|زمین\s*گیر|در\s*?گیر\s*است|آب\s*کم|جوش\s*آورد|باز\s*شده\s*افتاده|لرزش|شل\s*شده/;
@@ -3306,7 +3312,9 @@ function smsAnalyze(body,c){ const t=toEn(body||"").replace(/ي/g,"ی").replace(
       minutes:f.minutes||span||((r.toT||/معطل|صف|طول کشید|توقف|منتظر/.test(t))?r.minutes:null)}); }
   if(drv||isDump(smsMachine(body,c))){
     /* خرابی واقعی از توقف برنامه‌دار جدا می‌شود: روغن و معاینه و کارواش و دیاگ خرابی نیستند */
-    if(FIXED_RE.test(dt)&&!READY_RE.test(dt)) return set("repaired",{minutes:null});
+    if((FIXED_RE.test(dt)||fixedSpan(dt,r.fromT,r.toT))&&!READY_RE.test(dt))
+      return set("repaired",{minutes:(r.fromT&&r.toT)?r.minutes:(span||null),
+        fromT:r.fromT||"",toT:r.toT||""});
     if(BREAK_RE.test(dt)&&!/آماده\s*(?:سرویس|به\s*کار|کار)|اومد\s*تو\s*خط|توخط/.test(dt)){
       const cz=dCause(dt);
       return set("fault",{cause:"خرابی",minutes:span||r.minutes,cost:money||0,km:dkm||0,
@@ -3318,7 +3326,9 @@ function smsAnalyze(body,c){ const t=toEn(body||"").replace(/ي/g,"ی").replace(
       if(cz==="تعویض روغن و سرویس") return set("service",{minutes:span||r.minutes,cost:money||0,km:dkm||0}); }
     if(dkm&&!/کارکرد|کار کرد/.test(dt)) return set("km",{km:dkm,minutes:null}); }
   if(READY_RE.test(t)) return set("ready",{minutes:null});
-  if(FIXED_RE.test(t)) return set("repaired",{minutes:null});
+  if(FIXED_RE.test(t)||fixedSpan(t,r.fromT,r.toT))
+    return set("repaired",{minutes:(r.fromT&&r.toT)?r.minutes:null,
+      fromT:r.fromT||"",toT:r.toT||""});
   let m=/روغن[^\n]{0,40}?(\d{3,6})\s*(?:کیلومتر|کلیومتر|کیلو\s*متر|km)/.exec(t);
   if(m&&/کارکرد|کار کرد/.test(t)) return set("svcdue",{km:+m[1],minutes:null});
   if(/تعویض روغن|روغن\S*\s*(?:عوض|تعویض)\s*شد|سرویس دوره|سرویس کامل|فیلتر\S*\s*(?:عوض|تعویض)|گریس\s*کاری|گریسکاری/.test(t)) return set("service");
@@ -4520,15 +4530,50 @@ async function smsConvert(kind,x,quiet,col){
     const best=scored[0], tie=scored.filter(z=>best&&z.n===best.n).length>1;
     let hit=(best&&best.n>0&&!tie)?best.f:null;
     if(!hit&&open.length===1&&best&&best.n===0) hit=null;   // تنها خرابیِ باز هم بدون واژه‌ی مشترک بسته نمی‌شود
+    /* قاعده‌ی کارگاه: «تعمیر پمپ از ۱۲ تا ۱۵» یک رویداد نیست، سه‌تاست —
+       ماشین ساعت ۱۲ خوابیده، سه ساعت ایستاده، و ساعت ۱۵ برگشته.
+       پس یک پیام باید هر سه را بسازد: خرابی، توقف، و بستن پرونده.
+       فقط وقتی بازه‌ی ساعت واقعاً در متن باشد؛ بدون بازه هیچ مدتی ساخته نمی‌شود. */
+    const rwin=(x.fromT&&x.toT&&+x.minutes>0)?{f:x.fromT,t:x.toT,m:+x.minutes}:null;
+    const rref=rwin?("rp"+Date.now().toString(36)+Math.random().toString(36).slice(2,6)):"";
+    let madeF="";
+    if(rwin&&!hit){
+      /* اعلام خرابیِ جداگانه‌ای نرسیده بود. بدون پرونده این توقف بی‌صاحب می‌ماند
+         و در MTBF و «بیشترین خرابی» شمرده نمی‌شود. */
+      madeF=uid();
+      await mk("faults",{id:madeF,machineId:x.machineId,title:(title||"خرابی — از متن اعلام تعمیر"),
+        date:x.date,cause:"سایر",stopped:true,downH:+(rwin.m/60).toFixed(1),cost:+x.cost||0,
+        notes:note+"\nاز روی اعلام تعمیر ساخته شد؛ اعلام خرابیِ جداگانه‌ای نرسیده بود.",
+        photos:[],status:"open",ref:rref,src:"sms"});
+      hit=S.faults.find(f=>f.id===madeF)||null;
+    }
     const lid=uid();
     await mk("log",{id:lid,machineId:x.machineId,date:x.date,title:(x.body||note||"اعلام تعمیر").slice(0,120),
       kind:"fault",by:x.contactId||"",usage:mm?mUsage(mm):0,cost:+x.cost||0,src:"sms",notes:note});
+    let rsid="";
+    if(rwin){
+      const dupS=(S.stops||[]).find(z=>z.machineId===x.machineId&&z.date===x.date
+        &&z.fromT===rwin.f&&z.toT===rwin.t);
+      if(dupS) rsid=dupS.id;            // همین پیام قبلاً خوانده شده؛ توقف دوباره ساخته نمی‌شود
+      else { rsid=uid();
+        await mk("stops",{id:rsid,date:x.date,min:rwin.m,cat:"خرابی فنی",machineId:x.machineId,
+          cost:0,fromT:rwin.f,toT:rwin.t,ref:rref,src:"sms",
+          notes:note+"\nاز اعلام تعمیر "+who+" درآمد."});
+      }
+    }
     if(hit){ await ch("faults",hit,Object.assign({},hit,{status:"fixed",fixedDate:x.date,
         notes:(hit.notes||"")+"\nبسته شد با اعلام تعمیر از پیامک "+who+": "+(x.body||"")}));
       const still=S.faults.filter(f=>f.machineId===x.machineId&&f.status!=="fixed"&&f.id!==hit.id).length;
       const m3=S.machines.find(y=>y.id===x.machineId);
-      if(!still&&m3&&m3.status==="در تعمیر"&&READY_RE.test(toEn(x.body||"")))
+      /* ساعتِ پایانِ بازه خودش اعلامِ بازگشت است؛ منتظر جمله‌ی «آماده‌به‌کار» نمی‌مانیم. */
+      if(!still&&m3&&m3.status==="در تعمیر"&&(rwin||READY_RE.test(toEn(x.body||""))))
         await ch("machines",m3,Object.assign({},m3,{status:"فعال"}));
+      if(rwin) return done(`برای ${mName(x.machineId)} هر سه ثبت شد: `
+        +`${madeF?"خرابی تازه":"خرابی بازِ «"+esc(hit.title||"بدون عنوان")+"»"}`
+        +`، توقف ${f1(rwin.m/60)} ساعته از ${faDig(rwin.f)} تا ${faDig(rwin.t)}، و بستن پرونده.`
+        +(still?` ${fa(still)} خرابی باز دیگر هنوز باز است؛ دستگاه آماده‌به‌کار نشد.`
+               :(m3&&m3.status==="در تعمیر"?"":" دستگاه آماده‌به‌کار شد.")),
+        (madeF?"faults:"+madeF:"faults:"+hit.id));
       return done(`تعمیر ${mName(x.machineId)} ثبت شد و خرابی «${esc(hit.title||"بدون عنوان")}» بسته شد.`
         +(still?` ${fa(still)} خرابی باز دیگر هنوز باز است؛ دستگاه آماده‌به‌کار نشد.`
                 :(READY_RE.test(toEn(x.body||""))?"":" اگر دستگاه به خط برگشته، «آماده‌به‌کار» را جدا ثبت کن.")),"faults:"+hit.id); }
@@ -6207,7 +6252,7 @@ function summaryText(){
 
 /* ---------- فاز ۴: تحلیل و گزارش ---------- */
 let rsub="sum", relDays=90, cmpSame=true;
-const RSUBS=[["mgmt","گزارش کلی مدیریت"],["bfull","گزارش جامع بچینگ"],["viz","نمودارها و آمار"],["exc","استثنا و جاافتادگی"],["edit","اصلاح رویدادها"],["sum","خلاصه و نمودار"],["dump","کمپرسی و تریلی"],["month","ماه دستی"],["recon","تطبیق حمل و مصالح"],["xd","مغایرت بین واحدها"],["ops","اوپراتور و سیلو"],["pump","پمپ"],["pvs","برنامه در برابر واقعیت"],["parts","درخواست کالا و خرید"],["ret","بتن برگشتی"],["cmp","مقایسه ماهانه"],["tire","وضعیت لاستیک"],["kpi","شاخص‌ها"],["fuel","مصرف سوخت"],["exp","خروجی PDF و اکسل"],["out","خروجی تفکیک‌شده"]];
+const RSUBS=[["mgmt","گزارش کلی مدیریت"],["bfull","گزارش جامع بچینگ"],["opm","عملکرد ماهانه اوپراتور"],["viz","نمودارها و آمار"],["exc","استثنا و جاافتادگی"],["edit","اصلاح رویدادها"],["sum","خلاصه و نمودار"],["dump","کمپرسی و تریلی"],["month","ماه دستی"],["recon","تطبیق حمل و مصالح"],["xd","مغایرت بین واحدها"],["ops","اوپراتور و سیلو"],["pump","پمپ"],["pvs","برنامه در برابر واقعیت"],["parts","درخواست کالا و خرید"],["ret","بتن برگشتی"],["cmp","مقایسه ماهانه"],["tire","وضعیت لاستیک"],["kpi","شاخص‌ها"],["fuel","مصرف سوخت"],["exp","خروجی PDF و اکسل"],["out","خروجی تفکیک‌شده"]];
 const cleanMd=t=>String(t||"").replace(/\*\*(.+?)\*\*/g,"$1").replace(/^#{1,6}\s*/gm,"").replace(/^\s*[-*]\s+/gm,"• ");
 const inR=(d,f,t)=>!!d&&d>=f&&d<=t;
 const sumBy=(a,fn)=>a.reduce((x,y)=>x+(+fn(y)||0),0);
@@ -8251,6 +8296,198 @@ function bfBody(D,ai,ed){
 
   ${ai?`<div class="card"><h3>✨ خلاصه‌ی مدیریتی</h3><div class="note" style="white-space:pre-wrap">${esc(ai)}</div></div>`:""}`; }
 
+/* ===================== عملکرد ماهانه‌ی اوپراتورهای بچینگ =====================
+   قاعده‌ی این گزارش: هر عددی که مدیر می‌بیند از رکوردهای ثبت‌شده درمی‌آید و
+   فرمولش کنارش نوشته است. هوش مصنوعی عدد نمی‌سازد؛ فقط متن‌ها را می‌خواند،
+   چیزی را که خوانش خودکار جا انداخته نشان می‌دهد، و ارزیابیِ نوشتاری می‌نویسد.
+   دلیلش ساده است: عددی که مدیر بپرسد «از کجا آمد؟» باید جواب داشته باشد،
+   و خروجی مدل با هر بار اجرا فرق می‌کند. */
+const OPM_ROLES=["اپراتور بچینگ","اوپراتور بچینگ"];
+const opmIsOp=c=>!!c&&OPM_ROLES.includes(String(c.role||""));
+function opmOps(){ return (S.contacts||[]).filter(opmIsOp); }
+
+function opmData(ym){
+  const {f,t}=bfRange(ym);
+  const P=(S.opprod||[]).filter(x=>inR(x.date,f,t));
+  const R=P.filter(x=>+x.volume>0);
+  const reps=(S.log||[]).filter(x=>x.kind==="oprepair"&&inR(x.date,f,t));
+  const iss=(S.log||[]).filter(x=>x.kind==="opissue"&&inR(x.date,f,t));
+  /* خرابی به کسی نسبت داده می‌شود که اعلامش کرده، نه «هر خرابی در شیفت او».
+     شیفتِ خرابی در رکورد نیست، پس نسبت‌دادن به شیفت حدس می‌شد. */
+  const fl=(S.faults||[]).filter(x=>inR(x.date,f,t));
+  const st=(S.stops||[]).filter(x=>inR(x.date,f,t));
+  const MS=(S.sms||[]).filter(x=>inR(x.date,f,t));
+
+  const ids=new Set();
+  opmOps().forEach(c=>ids.add(c.id));
+  R.forEach(x=>{ if(x.contactId) ids.add(x.contactId); });
+  reps.forEach(x=>{ if(x.by) ids.add(x.by); });
+
+  const rows=[...ids].map(id=>{
+    const mine=R.filter(x=>x.contactId===id);
+    const msg=MS.filter(x=>x.contactId===id);
+    const made=msg.filter(x=>x.status==="done"&&(x.made||[]).length>0);
+    const queued=msg.filter(x=>x.status==="new");
+    const empty=msg.filter(x=>x.status==="done"&&!(x.made||[]).length);
+    const off=msg.filter(x=>x.status==="archived"||x.status==="removed");
+    return {
+      id, name:cName(id)||"نامشخص",
+      shifts: mine.length,
+      days: new Set(mine.map(x=>x.date)).size,
+      vol: +sumBy(mine,x=>+x.volume||0).toFixed(1),
+      tons: +sumBy(mine,x=>+x.tons||(+x.volume||0)*M3_TON).toFixed(1),
+      loads: Math.round(sumBy(mine,x=>+x.loads||0)),
+      rep: reps.filter(x=>x.by===id).length,
+      iss: iss.filter(x=>x.by===id).length,
+      fault: fl.filter(x=>x.by===id).length,
+      stopMin: Math.round(sumBy(st.filter(x=>x.by===id),x=>+x.min||0)),
+      msg: msg.length, made: made.length, queued: queued.length,
+      empty: empty.length, off: off.length,
+      cover: msg.length?Math.round(made.length/msg.length*100):null,
+      texts: msg.map(x=>({id:x.id,d:x.date,tm:x.time||"",b:String(x.body||""),
+        st:x.status,n:(x.made||[]).length}))
+    };
+  }).sort((a,b)=>b.vol-a.vol||b.shifts-a.shifts);
+
+  const noOp=R.filter(x=>!x.contactId);
+  /* هیچ رکوردی در کل ماه نبود؟ آن‌وقت جدول عدد نمی‌دهد، «داده ناکافی» می‌دهد. */
+  const has=!!(R.length||reps.length||iss.length||MS.length);
+  return {ym,f,t,rows,has,
+    tot:{vol:+sumBy(R,x=>+x.volume||0).toFixed(1),shifts:R.length,
+         days:new Set(R.map(x=>x.date)).size,rep:reps.length,iss:iss.length,
+         msg:MS.length,made:MS.filter(x=>x.status==="done"&&(x.made||[]).length>0).length},
+    noOp:{n:noOp.length,vol:+sumBy(noOp,x=>+x.volume||0).toFixed(1)},
+    evals:(S.opeval||[]).filter(x=>x.ym===ym)};
+}
+
+/* خوانشِ ماه: پیام‌های هر اوپراتور تکه‌تکه به مدل داده می‌شود (یک پیام هم
+   ممکن است بلند باشد، و یک ماه چند صد پیام). هر اوپراتور یک ارزیابی می‌گیرد.
+   عددها در پرسش به مدل داده می‌شوند تا دوباره نشمارد؛ ساختنِ عدد تازه ممنوع است. */
+const OPM_CHUNK=25;
+async function opmRun(ym){
+  const D=opmData(ym), box=document.getElementById("opmProg");
+  const say=t=>{ if(box) box.textContent=t; };
+  const ops=D.rows.filter(r=>r.msg>0);
+  if(!ops.length){ alert("برای این ماه پیامی از اوپراتورها نیست."); return; }
+  let done=0, fail=0;
+  for(const r of ops){
+    const parts=[];
+    for(let i=0;i<r.texts.length;i+=OPM_CHUNK) parts.push(r.texts.slice(i,i+OPM_CHUNK));
+    const notes=[];
+    for(let k=0;k<parts.length;k++){
+      say(`${r.name} — تکه‌ی ${fa(k+1)} از ${fa(parts.length)} (${fa(done)} از ${fa(ops.length)} اوپراتور تمام شد)`);
+      const pr=`پیام‌های زیر را یک «${r.name}»، اوپراتور بچینگ یک کارخانه بتن آماده، در ماه ${ymLabel(ym)} فرستاده است.
+عددهای سنجیده‌شده از روی رکوردها (اینها را دوباره نشمار و تغییر نده):
+تولید ${r.vol} مترمکعب در ${r.shifts} شیفت و ${r.days} روز؛ ${r.rep} تعمیر؛ ${r.iss} عیب اعلامی؛ ${r.fault} خرابی اعلامی؛ ${r.stopMin} دقیقه توقف.
+از ${r.msg} پیام این ماه، ${r.made} پیام به رکورد تبدیل شده و ${r.queued} هنوز خوانده نشده.
+
+کار تو این است:
+۱. بگو این پیام‌ها چه چیزی درباره‌ی کارِ او نشان می‌دهند که در عددهای بالا نیست.
+۲. کارهای فنی‌ای را که انجام داده ولی رکوردی از آن ساخته نشده، فهرست کن و تاریخ هر کدام را از خودِ پیام بیاور.
+۳. مشکلات تکرارشونده‌ای را که گزارش کرده نام ببر.
+۴. کیفیت گزارش‌دهی‌اش را بگو: کامل می‌نویسد یا کوتاه و ناقص.
+
+قاعده‌ها: هیچ عدد تازه‌ای نساز و هیچ عددی را تخمین نزن؛ اگر چیزی در پیام‌ها نیست بنویس «در پیام‌ها نبود».
+درباره‌ی شخصیت یا نیت او قضاوت نکن، فقط درباره‌ی کار. فارسی بنویس، کوتاه و بدون تعارف.
+فقط متن ارزیابی را برگردان، بدون عنوان و بدون جدول.
+
+پیام‌ها:
+${parts[k].map(x=>`[${x.d} ${x.tm}] ${x.b}`).join("\n")}`;
+      try{ const txt=await callClaude(pr);
+        notes.push(String(txt||"").trim());
+        await save("aiLog",{id:uid(),at:Date.now(),kind:"opmon",n:parts[k].length,ok:true,
+          raw:String(txt).slice(0,3000)});
+      }catch(e){ fail++;
+        await save("aiLog",{id:uid(),at:Date.now(),kind:"opmon",n:parts[k].length,ok:false,
+          err:String(e.message||e),raw:""});
+        say(`${r.name}: ${e.message||e}`);
+      }
+    }
+    if(notes.length){
+      const old=(S.opeval||[]).find(x=>x.ym===ym&&x.contactId===r.id);
+      const rec={id:old?old.id:uid(),ym,contactId:r.id,at:Date.now(),n:r.texts.length,
+        text:notes.join("\n\n"),by:meId()||"",byName:(ME&&ME.name)||""};
+      await save("opeval",rec);
+      done++;
+    }
+  }
+  say(fail?`${fa(done)} اوپراتور ارزیابی شد، ${fa(fail)} درخواست ناموفق بود.`
+          :`${fa(done)} اوپراتور ارزیابی شد.`);
+  render();
+}
+async function opmClear(ym){
+  const L=(S.opeval||[]).filter(x=>x.ym===ym);
+  if(!L.length) return;
+  if(!confirm(`${fa(L.length)} ارزیابی این ماه پاک شود؟`)) return;
+  for(const x of L) await del("opeval",x.id);
+  render();
+}
+
+function vOpMon(){
+  const ym=bfYM(), D=opmData(ym);
+  const cv=r=>r.cover==null?'<span class="m">—</span>'
+    :`<span style="color:${r.cover>=80?"var(--ok)":r.cover>=50?"var(--warn)":"var(--bad)"}">${fa(r.cover)}٪</span>`;
+  const ev=id=>(D.evals.find(x=>x.contactId===id)||null);
+  const low=D.rows.filter(r=>r.msg>=3&&r.cover!=null&&r.cover<80);
+
+  return `${/* انتخاب ماه، همان سبکِ گزارش جامع بچینگ */""}
+  <div class="card"><h3>ماه گزارش</h3>
+   <div class="chips">${bfMonths(14).map(y=>`<button class="chip ${y===ym?"on":""}" data-bfym="${esc(y)}">${ymLabel(y)}</button>`).join("")}</div>
+   <div class="note">دامنه: فقط اوپراتورهای بچینگ. بازه: ${tdJ(D.f)} تا ${tdJ(D.t)}.</div></div>
+
+  <div class="card"><h3>عملکرد از روی رکوردها</h3>
+   ${D.has?`<div class="scrollx"><table>
+     <tr><th>اوپراتور</th><th>شیفت</th><th>روز</th><th>تولید (م³)</th><th>تن</th>
+         <th>تعمیر</th><th>عیب اعلامی</th><th>خرابی اعلامی</th><th>توقف (دقیقه)</th></tr>
+     ${D.rows.map(r=>`<tr><td>${esc(r.name)}</td><td>${fa(r.shifts)}</td><td>${fa(r.days)}</td>
+       <td>${fa(r.vol)}</td><td>${fa(r.tons)}</td><td>${fa(r.rep)}</td><td>${fa(r.iss)}</td>
+       <td>${fa(r.fault)}</td><td>${fa(r.stopMin)}</td></tr>`).join("")}
+     <tr style="font-weight:600"><td>جمع</td><td>${fa(D.tot.shifts)}</td><td>${fa(D.tot.days)}</td>
+       <td>${fa(D.tot.vol)}</td><td></td><td>${fa(D.tot.rep)}</td><td>${fa(D.tot.iss)}</td><td></td><td></td></tr>
+    </table></div>
+    ${D.noOp.n?`<div class="note" style="color:var(--warn)">${fa(D.noOp.n)} ثبت تولید (${fa(D.noOp.vol)} م³) اوپراتور مشخصی ندارد و در هیچ سطری نیامده.</div>`:""}
+    <div class="note">فرمول هر ستون: «شیفت» شمار ثبت‌های تولید، «روز» شمار روزهای یکتا،
+     «تولید» جمع م³ همان ثبت‌ها، «تن» جمع تن (نبودش از م³ × ${fa(M3_TON)}).
+     «تعمیر» و «عیب اعلامی» شمار رکوردهای گزارش کار اوپراتور.
+     «خرابی اعلامی» و «توقف» فقط آنهایی است که <b>خودش اعلام کرده</b>، نه هر خرابی در شیفتش —
+     شیفتِ خرابی در رکورد نیست و نسبت‌دادنش به شیفت حدس می‌شد.</div>`
+    :`<div class="note">برای این ماه هیچ رکوردی از اوپراتورها نیست — <b>داده ناکافی</b>.
+      جدولِ پر از صفر نشان نمی‌دهیم، چون صفر یعنی «کاری نکرد» و این با «داده نداریم» یکی نیست.</div>`}
+  </div>
+
+  <div class="card"><h3>پوشش گزارش‌دهی</h3>
+   ${D.rows.some(r=>r.msg)?`<div class="scrollx"><table>
+     <tr><th>اوپراتور</th><th>پیام ماه</th><th>رکورد شد</th><th>هنوز خوانده نشده</th>
+         <th>بی‌رکورد</th><th>کنار گذاشته</th><th>پوشش</th></tr>
+     ${D.rows.filter(r=>r.msg).map(r=>`<tr><td>${esc(r.name)}</td><td>${fa(r.msg)}</td>
+       <td>${fa(r.made)}</td><td>${fa(r.queued)}</td><td>${fa(r.empty)}</td>
+       <td>${fa(r.off)}</td><td>${cv(r)}</td></tr>`).join("")}
+    </table></div>
+    ${low.length?`<div class="note" style="color:var(--warn)">عددهای بالا برای
+      ${low.map(r=>esc(r.name)).join("، ")} کمتر از واقع است: بخشی از پیام‌هایشان هنوز رکورد نشده.</div>`:""}
+    <div class="note">این جدول می‌گوید چقدر می‌شود به جدول بالا اعتماد کرد.
+     «رکورد شد» یعنی از آن پیام دست‌کم یک رکورد درآمده. «بی‌رکورد» یعنی پیام خوانده شد
+     ولی چیزی از آن ساخته نشد (تعارف، پرسش شخصی، یا متنی که خوانش خودکار نفهمیده).</div>`
+    :`<div class="note">برای این ماه پیامکی از اوپراتورها ثبت نشده.</div>`}
+  </div>
+
+  <div class="card"><h3>خوانش هوش مصنوعی</h3>
+   ${AI_ON()?`<div class="row"><button class="primary" id="opmRun">خواندن پیام‌های ${ymLabel(ym)}</button>
+     ${D.evals.length?`<button id="opmClr">پاک کردن ارزیابی‌های این ماه</button>`:""}</div>
+    <div id="opmProg" class="note"></div>`
+    :`<div class="note" style="color:var(--warn)">سرویس هوش مصنوعی تنظیم نشده.
+      در تب تنظیمات آدرس سرور دستیار و رمز اپ را وارد کن، و روی سرور
+      <code>AI_URL</code> و <code>AI_KEY</code> را بگذار.</div>`}
+   ${D.rows.filter(r=>ev(r.id)).map(r=>{ const e=ev(r.id);
+     return `<div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:10px">
+      <div style="font-weight:600">${esc(r.name)}</div>
+      <div class="m">${fa(e.n||0)} پیام خوانده شد • ${tdJ(String(e.at||"").slice(0,10)||todayISO())}</div>
+      <div style="margin-top:6px;white-space:pre-wrap">${esc(cleanMd(e.text||""))}</div></div>`;}).join("")}
+   <div class="note">این بخش را مدل نوشته، نه برنامه. عددهای جدولِ بالا از رکوردها می‌آید؛
+    اینجا فقط خوانشِ متنِ پیام‌هاست و پیش از ارائه به مدیر باید خودت آن را بخوانی.</div>
+  </div>`;
+}
+
 function vBatchFull(){ const ym=bfYM(), D=bfData(ym), has=new Set(S.msum.map(x=>x.ym));
   return `<div class="card"><h3>ماه گزارش</h3>
    <div class="chips">${bfMonths(14).map(y=>`<button class="chip ${y===ym?"on":""}" data-bfym="${esc(y)}">${ymLabel(y)}${has.has(y)?" •":""}</button>`).join("")}</div>
@@ -8277,7 +8514,7 @@ svg{max-width:100%;height:auto}@media print{body{background:#fff}}</style></head
 /* زیربخش «مغایرت بین واحدها» فقط برای نقشی دیده می‌شود که به هر دو واحد
    دسترسی دارد؛ برای راننده و اوپراتور نه چیپ آن هست و نه صفحه‌اش باز می‌شود. */
 const xdOk=()=>roleDoms().length>1;
-function vRep(){const sub={mgmt:vMgmt,bfull:vBatchFull,viz:vViz,out:vOut,edit:vEdit,sum:vRepSum,month:vMonth,dump:vDumpRep,cmp:vCmp,kpi:vKpi,fuel:vFuelEff,exp:vExp,exc:vExc,recon:vRecon,ops:vOps,pvs:vPlanVs,pump:vPump,parts:vParts,ret:vRet,tire:vTireRep,xd:vXdisc}[rsub]||vRepSum;
+function vRep(){const sub={mgmt:vMgmt,bfull:vBatchFull,opm:vOpMon,viz:vViz,out:vOut,edit:vEdit,sum:vRepSum,month:vMonth,dump:vDumpRep,cmp:vCmp,kpi:vKpi,fuel:vFuelEff,exp:vExp,exc:vExc,recon:vRecon,ops:vOps,pvs:vPlanVs,pump:vPump,parts:vParts,ret:vRet,tire:vTireRep,xd:vXdisc}[rsub]||vRepSum;
   if(rsub==="xd"&&!xdOk()) return `<div class="card"><div class="empty">این بخش در دسترسی شما نیست.</div></div>`;
   const subs=RSUBS.filter(([k])=>k!=="xd"||xdOk());
   const op=xdOk()?xOpenCount():0;
@@ -9835,6 +10072,8 @@ document.addEventListener("click",async e=>{
   if(b.dataset.monym){ LS.set("monYM",b.dataset.monym); render(); return; }
   if(b.dataset.bfym){ LS.set("bfYM",b.dataset.bfym); render(); return; }
   if(b.id==="bfOut"){ await bfShare(); return; }
+  if(b.id==="opmRun"){ b.disabled=true; try{ await opmRun(bfYM()); } finally{ b.disabled=false; } return; }
+  if(b.id==="opmClr"){ await opmClear(bfYM()); return; }
   if(b.id==="monOut"){ const ym=LS.get("monYM","")||monYMs()[0]||lastYM(), D=monData(ym);
     const T=(h,rows)=>`<table><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
     const html=`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>گزارش ${ymLabel(ym)}</title>
@@ -17242,7 +17481,7 @@ render(); load();
     parts: "قطعه", returns: "بتن برگشتی", silos: "شمارش سیلو", counts: "شمارش مواد", receipts: "ورود مصالح", scores: "کسری کارکرد", norms: "نُرم", pumpjobs: "پمپاژ",
     att: "حضور و غیاب", washes: "شستشو", jobs: "کار محوطه", tasks: "کار", incidents: "حادثه", stops: "توقف تولید", log: "سابقه‌ی دستگاه", notes: "یادداشت", ideas: "ایده",
     check: "مورد چک‌لیست", ticks: "تیک چک‌لیست", rem: "یادآوری", tires: "لاستیک", mixes: "طرح اختلاط", batches: "بچ", calib: "کالیبراسیون", reports: "گزارش", looks: "بازدید ظاهری",
-    smsSeg: "قطعه‌ی پیامک", cases: "پرونده‌ی توقف", verif: "تطبیق GPS", aiLog: "سابقه‌ی دستیار", lex: "الگوی آموخته", pdocs: "سند مقطع پمپ", msum: "آمار دستی ماه" };
+    opeval: "ارزیابی ماهانه‌ی اوپراتور", smsSeg: "قطعه‌ی پیامک", cases: "پرونده‌ی توقف", verif: "تطبیق GPS", aiLog: "سابقه‌ی دستیار", lex: "الگوی آموخته", pdocs: "سند مقطع پمپ", msum: "آمار دستی ماه" };
   var snap = {}, stack = [], gid = 0, undoing = false, tm = 0, MAXG = 40;
   function strip(r) { var o = Object.assign({}, r); delete o.u; return JSON.stringify(o); }
   function resnap(col) { var m = {}, a = S[col] || [], i; for (i = 0; i < a.length; i++) if (a[i] && a[i].id != null) m[a[i].id] = strip(a[i]); snap[col] = m; }
