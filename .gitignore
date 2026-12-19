@@ -8,3 +8,8 @@ desktop/node_modules/
 *.keystore
 *.apk
 .DS_Store
+
+# نمونه‌های واقعی کارخانه — روی مخزن عمومی نمی‌روند
+tests/fx/
+tests/t-plan.js
+tests/t-real-day.js
