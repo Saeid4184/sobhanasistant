@@ -40,7 +40,141 @@ const tkey = (c, id) => c + "\u0000" + id;
 /* ---------- فایل دسترسی کاربران ---------- */
 /* مجموعه‌هایی که کاربر محدود برای کار کردن لازم دارد. بیش از این به او داده نمی‌شود. */
 const OWN_COLS = { sheets: 1, machines: 1, contacts: 1, users: 1, norms: 1, trips: 1, fuel: 1, stops: 1, log: 1, scores: 1, opprod: 1, faults: 1 };
+/* گفت‌وگو و مرخصی به دستگاه و بخش وابسته نیستند، پس قاعده‌های machineId و sec
+   به آنها نمی‌خورد و پیش از این هر دو برای کاربر محدود رد می‌شدند. قاعده‌ی
+   خودشان را دارند و برای هر نوع کاربر محدود یکسان کار می‌کند:
+     chat   — پیامی که خودش فرستاده یا برای خودش است (by یا to).
+     leaves — درخواستی که خودش داده؛ تصمیم تأییدکننده روی همان رکورد می‌نشیند
+              پس جواب هم به او می‌رسد، بی‌آنکه درخواست دیگران را ببیند.
+   نوشتن تنگ‌تر از خواندن است: کسی نمی‌تواند پیام یا درخواست به نام دیگری
+   بفرستد، و رکورد تصمیم‌گرفته‌شده‌ی مرخصی را هم نمی‌تواند دوباره بنویسد. */
+function personalAllowed(u, col, r, forWrite) {
+  const me = String(u.uid || "");
+  if (!me) return false;
+  if (col === "chat") {
+    const by = String(r.by || ""), to = String(r.to || "");
+    return forWrite ? by === me : (by === me || to === me);
+  }
+  if (col === "leaves") {
+    if (String(r.by || "") !== me) return false;
+    if (forWrite && r.st && r.st !== "wait" && r.st !== "back") return false;
+    return true;
+  }
+  return null;                                   /* مجموعه‌ی دیگر: قاعده‌ی خودش */
+}
 const USERS_FILE = process.env.USERS_FILE || path.join(DIR, "sync-users.json");
+
+/* ---------- سرویس هوش مصنوعی ----------
+   کلید فقط اینجا، روی سرور، می‌ماند و هرگز داخل اپ نمی‌رود و در هیچ لاگی نوشته نمی‌شود.
+   AI_FORMAT: anthropic یا openai. بیشتر سرویس‌های واسط قالب openai دارند. */
+const https = require("https");
+const tls   = require("tls");
+
+const AI_URL    = process.env.AI_URL    || "";
+const AI_KEY    = process.env.AI_KEY    || "";
+const AI_MODEL  = process.env.AI_MODEL  || "";
+/* کامنتِ ته خط در EnvironmentFile جزو مقدار خوانده می‌شود؛
+   پس تا اولین فاصله یا # بریده می‌شود تا یک اشتباه تایپی سرویس را نخواباند. */
+const AI_FORMAT = (process.env.AI_FORMAT || "openai").toLowerCase().trim().split(/[\s#]/)[0];
+const AI_MAXTOK = +(process.env.AI_MAX_TOKENS || 4096);
+const AI_TIMEOUT= +(process.env.AI_TIMEOUT_S || 120) * 1000;
+const AI_MAXCH  = +(process.env.AI_MAX_CHARS || 120000);   // سقف اندازه‌ی پرسش
+/* دسترسی سرور ایران به سرویس‌های هوش مصنوعی بسته است. دو راه:
+   ۱) AI_FORMAT=relay — رله‌ی کوچکی روی سرور خارج (ask-relay.js). کلید اصلی
+      هرگز وارد سرور ایران نمی‌شود؛ اینجا فقط رمز رله می‌نشیند. امن‌تر.
+   ۲) AI_PROXY — درخواست از یک پراکسی HTTP روی خروجی خارجی رد می‌شود.
+      کلید روی سرور ایران می‌ماند ولی پراکسی آن را نمی‌بیند (TLS سرتاسری است). */
+const AI_PROXY  = process.env.AI_PROXY || "";
+
+/* درخواست POST با پشتیبانی از تونل CONNECT. بدون هیچ وابستگی بیرونی،
+   چون روی سرورِ کارخانه نصب npm دردسر دارد. */
+function proxyAgent(proxyUrl, host, port) {
+  const p = new URL(proxyUrl);
+  if (!/^https?:$/.test(p.protocol))
+    throw new Error("AI_PROXY فقط http یا https می‌پذیرد (socks پشتیبانی نمی‌شود)");
+  const agent = new https.Agent({ keepAlive: false });
+  agent.createConnection = (opts, cb) => {
+    const h = {};
+    if (p.username) h["proxy-authorization"] = "Basic " + Buffer.from(
+      decodeURIComponent(p.username) + ":" + decodeURIComponent(p.password || "")).toString("base64");
+    const r = http.request({ host: p.hostname, port: +p.port || (p.protocol === "https:" ? 443 : 80),
+      method: "CONNECT", path: host + ":" + port, headers: h });
+    r.once("connect", (res, socket) => {
+      if (res.statusCode !== 200) { socket.destroy(); return cb(new Error("پراکسی CONNECT کد " + res.statusCode)); }
+      cb(null, tls.connect({ socket, servername: host }));
+    });
+    r.once("error", cb);
+    r.end();
+  };
+  return agent;
+}
+
+function httpPost(urlStr, headers, bodyStr, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let u; try { u = new URL(urlStr); } catch (e) { return reject(new Error("آدرس سرویس نامعتبر است")); }
+    const secure = u.protocol === "https:";
+    const buf = Buffer.from(bodyStr, "utf8");
+    const opts = { method: "POST", host: u.hostname, port: +u.port || (secure ? 443 : 80),
+      path: u.pathname + u.search,
+      headers: Object.assign({}, headers, { "content-length": buf.length }) };
+    if (AI_PROXY) {
+      if (!secure) return reject(new Error("با AI_PROXY آدرس سرویس باید https باشد"));
+      try { opts.agent = proxyAgent(AI_PROXY, u.hostname, opts.port); }
+      catch (e) { return reject(e); }
+    }
+    const req = (secure ? https : http).request(opts, res => {
+      const parts = [];
+      res.on("data", c => parts.push(c));
+      res.on("end", () => resolve({ status: res.statusCode, text: Buffer.concat(parts).toString("utf8") }));
+    });
+    req.setTimeout(timeoutMs, () => { req.destroy(new Error("زمان پاسخ سرویس هوش مصنوعی تمام شد")); });
+    req.on("error", e => reject(e));
+    req.end(buf);
+  });
+}
+
+async function askUpstream(prompt, maxTok) {
+  if (!AI_URL || !AI_KEY) throw new Error("سرویس هوش مصنوعی روی سرور تنظیم نشده (AI_URL و AI_KEY)");
+  const mt = Math.min(AI_MAXTOK, Math.max(256, +maxTok || AI_MAXTOK));
+  let url = AI_URL.replace(/\/+$/, ""), headers, body;
+
+  if (AI_FORMAT === "relay") {
+    /* رله روی سرور خارج: همان {prompt} می‌رود و همان {text} برمی‌گردد. */
+    if (!/\/ask$/.test(url)) url += "/ask";
+    headers = { "content-type": "application/json", "x-relay-token": AI_KEY };
+    body = { prompt, max: mt };
+  } else if (AI_FORMAT === "anthropic") {
+    if (!/\/messages$/.test(url))
+      url += /\/(v\d[^/]*|anthropic)$/.test(url) ? "/messages" : "/v1/messages";
+    headers = { "content-type": "application/json", "x-api-key": AI_KEY,
+                "anthropic-version": "2023-06-01" };
+    body = { model: AI_MODEL || "claude-sonnet-4-5", max_tokens: mt,
+             messages: [{ role: "user", content: prompt }] };
+  } else {
+    /* آدرس بعضی سرویس‌ها خودش نسخه را دارد (گوگل: /v1beta/openai)،
+       پس /v1 دوباره چسبانده نمی‌شود. */
+    if (!/\/chat\/completions$/.test(url))
+      url += /\/(v\d[^/]*|openai)$/.test(url) ? "/chat/completions" : "/v1/chat/completions";
+    headers = { "content-type": "application/json", "authorization": "Bearer " + AI_KEY };
+    body = { model: AI_MODEL || "gpt-4o-mini", max_tokens: mt,
+             messages: [{ role: "user", content: prompt }] };
+  }
+
+  const r = await httpPost(url, headers, JSON.stringify(body), AI_TIMEOUT);
+  let j = null; try { j = JSON.parse(r.text); } catch (e) {}
+  if (r.status < 200 || r.status > 299) {
+    /* پیام خطای سرویس ممکن است کلید را بازتاب دهد؛ فقط کد و ۲۰۰ نویسه برمی‌گردد. */
+    const m = (j && (j.error && (j.error.message || j.error.type) || j.message || j.error)) || "";
+    throw new Error("سرویس هوش مصنوعی کد " + r.status + (m ? ": " + String(m).slice(0, 200) : ""));
+  }
+  if (!j) throw new Error("پاسخ سرویس هوش مصنوعی JSON نبود");
+  const out = AI_FORMAT === "relay" ? (j.text || "")
+    : AI_FORMAT === "anthropic" ? ((j.content || []).map(c => c && c.text || "").join("").trim())
+    : ((((j.choices || [])[0] || {}).message || {}).content || "");
+  if (!String(out).trim()) throw new Error("پاسخ سرویس هوش مصنوعی خالی بود");
+  return String(out);
+}
+
 let acl = null, aclAt = 0;
 
 function loadAcl() {
@@ -99,6 +233,10 @@ function who(req) {
 function allowed(u, col, r, forWrite) {
   if (!u || u.full) return true;
   if (!r || typeof r !== "object") return false;
+  if (col === "chat" || col === "leaves") {
+    const v = personalAllowed(u, col, r, forWrite);
+    if (v !== null) return v;
+  }
   if (u.own || (forWrite && u.ownw)) {
     const mw = forWrite ? (u.machw || []) : u.mach;
     if (!OWN_COLS[col]) return false;
@@ -324,6 +462,23 @@ const srv = http.createServer(async (req, res) => {
       }
     }
     return json(200, { ok: true, app: "sobhan-beton", date: new Date().toISOString(), seq: db.seq, data: out });
+  }
+
+  if (u.pathname === "/ask" && req.method === "POST") {
+    let body;
+    try { body = JSON.parse(await readBody(req) || "{}"); }
+    catch (e) { return json(400, { ok: false, error: "بدنه‌ی درخواست نامعتبر" }); }
+    const prompt = String(body && body.prompt || "");
+    if (!prompt.trim()) return json(400, { ok: false, error: "پرسش خالی است" });
+    if (prompt.length > AI_MAXCH)
+      return json(413, { ok: false, error: "پرسش بلندتر از " + AI_MAXCH + " نویسه است" });
+    try { const text = await askUpstream(prompt, body.max);
+      return json(200, { ok: true, text }); }
+    catch (e) {
+      const msg = e && e.name === "AbortError" ? "زمان پاسخ سرویس هوش مصنوعی تمام شد"
+                                               : (e && e.message || "خطای سرویس هوش مصنوعی");
+      return json(502, { ok: false, error: msg });
+    }
   }
 
   if (u.pathname === "/sync" && req.method === "POST") {
