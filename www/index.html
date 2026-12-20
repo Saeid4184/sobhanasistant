@@ -1386,7 +1386,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.1.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.1.2";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -8268,6 +8268,10 @@ function opmData(ym){
   const st=(S.stops||[]).filter(x=>inR(x.date,f,t));
   const MS=(S.sms||[]).filter(x=>inR(x.date,f,t));
   const ATT=(S.att||[]).filter(x=>inR(x.date,f,t));
+  const SEG={};
+  (S.smsSeg||[]).forEach(g=>{ (SEG[g.smsId]=SEG[g.smsId]||[]).push(g); });
+  const smsMade=x=>(x.made||[]).length>0||(SEG[x.id]||[]).some(g=>(g.made||[]).length>0);
+  const smsPend=x=>x.status==="new"||(SEG[x.id]||[]).some(g=>g.state==="queued");
 
   const ids=new Set();
   opmOps().forEach(c=>ids.add(c.id));
@@ -8277,9 +8281,12 @@ function opmData(ym){
   const rows=[...ids].map(id=>{
     const mine=R.filter(x=>x.contactId===id);
     const msg=MS.filter(x=>x.contactId===id);
-    const made=msg.filter(x=>x.status==="done"&&(x.made||[]).length>0);
-    const queued=msg.filter(x=>x.status==="new");
-    const empty=msg.filter(x=>x.status==="done"&&!(x.made||[]).length);
+    /* پیامی که به قطعه شکسته شده، رکوردهایش به قطعه می‌چسبد نه به خودش.
+       پس «تبدیل شد» یعنی یا خودش رکورد دارد یا یکی از قطعه‌هایش. بدون این،
+       هر پیام قطعه‌شده «تبدیل‌نشده» شمرده می‌شد، که غلط بود. */
+    const made=msg.filter(smsMade);
+    const queued=msg.filter(smsPend);
+    const empty=msg.filter(x=>x.status==="done"&&!smsMade(x)&&!smsPend(x));
     const off=msg.filter(x=>x.status==="archived"||x.status==="removed");
     return {
       id, name:cName(id)||"نامشخص",
@@ -8315,7 +8322,7 @@ function opmData(ym){
     tot:{vol:+sumBy(R,x=>+x.volume||0).toFixed(1),
          shifts:new Set(R.map(x=>x.date+"|"+String(x.shift||""))).size,recs:R.length,
          days:new Set(R.map(x=>x.date)).size,rep:reps.length,iss:iss.length,
-         msg:MS.length,made:MS.filter(x=>x.status==="done"&&(x.made||[]).length>0).length},
+         msg:MS.length,made:MS.filter(smsMade).length},
     noOp:{n:noOp.length,vol:+sumBy(noOp,x=>+x.volume||0).toFixed(1)},
     attAny:ATT.length>0,
     evals:(S.opeval||[]).filter(x=>x.ym===ym)};
@@ -8665,9 +8672,10 @@ function opmFacts(D){
   if(!R.length) return F;
   const tot=sumBy(R,r=>r.vol);
   for(const r of R){
-    const miss=Math.max(0,r.msg-r.made-r.off);
-    if(r.msg>=3&&miss>0)
-      F.push(`${r.name}: از ${fa(r.msg)} پیام این ماه، ${fa(miss)} پیام هنوز به رکورد تبدیل نشده.`);
+    /* فقط پیام‌های معطل گفته می‌شوند. پیامی که خوانده شد و رکوردی نداشت
+       (سلام، درخواست حقوق، پرسش شخصی) درست است و کار معوقه نیست. */
+    if(r.msg>=3&&r.queued>0)
+      F.push(`${r.name}: ${fa(r.queued)} پیام از ${fa(r.msg)} پیام این ماه هنوز خوانده نشده.`);
     /* مقایسه‌ی شمار شیفت با شمار پیام برداشته شد: یک پیام می‌تواند چند
        بچینگ و کل یک شیفت را پوشش بدهد، پس کم‌بودن پیام از شیفت به معنای
        «شیفت بدون گزارش» نیست. شیفتِ واقعاً بی‌ثبت در تقویم ماه دیده می‌شود. */
@@ -8795,7 +8803,7 @@ function opmBody(D,ym){
        <td>${r.avgShift==null?na:fa(r.avgShift)}</td>
        <td>${fa(r.rep)}</td><td>${fa(r.iss)}</td>
        ${D.attAny?`<td>${fa(r.absent)}</td>`:""}
-       <td>${r.msg?`${fa(r.made)} از ${fa(r.msg)}`:na}</td></tr>`).join("")}
+       <td>${r.msg?`${fa(r.made)} از ${fa(r.msg)}${r.queued?` <span style="color:var(--warn)">(${fa(r.queued)} معطل)</span>`:""}`:na}</td></tr>`).join("")}
      <tr style="font-weight:700"><td>جمع</td><td></td><td>${fa(D.tot.shifts)}</td>
        <td>${fa(D.tot.vol)}</td><td>${fa(+tons.toFixed(1))}</td><td></td>
        <td>${fa(D.tot.rep)}</td><td>${fa(D.tot.iss)}</td>
@@ -8805,7 +8813,9 @@ function opmBody(D,ym){
     «شیفت» شمار شیفت‌های یکتا — یک پیامک که چند بچینگ را گزارش می‌کند یک شیفت است، نه چند تا.
     «تن» جمع تنِ ثبت‌شده، و هرجا نبوده از مترمکعب ضرب در ${fa(M3_TON)}.
     «تعمیر» و «عیب اعلامی» شمار رکوردهای گزارش کار اوپراتور.
-    «گزارش‌دهی» یعنی از پیام‌های فرستاده‌شده چند تا به رکورد تبدیل شده.</div>
+    «گزارش‌دهی» یعنی از پیام‌های فرستاده‌شده چند تا به رکورد تبدیل شده؛
+    «معطل» یعنی هنوز خوانده نشده. پیامی که خوانده شد ولی رکوردی نداشت
+    (سلام، درخواست حقوق، پرسش شخصی) نه معطل است و نه ایرادی دارد.</div>
    ${D.attAny?"":`<div class="note">فایل حضور و غیاب این ماه وارد نشده، پس ستون غیرحاضر نیامده.</div>`}
   </div>
 
