@@ -1386,7 +1386,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.9.9";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.0.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -8267,6 +8267,7 @@ function opmData(ym){
   const fl=(S.faults||[]).filter(x=>inR(x.date,f,t));
   const st=(S.stops||[]).filter(x=>inR(x.date,f,t));
   const MS=(S.sms||[]).filter(x=>inR(x.date,f,t));
+  const ATT=(S.att||[]).filter(x=>inR(x.date,f,t));
 
   const ids=new Set();
   opmOps().forEach(c=>ids.add(c.id));
@@ -8291,6 +8292,11 @@ function opmData(ym){
       iss: iss.filter(x=>x.by===id).length,
       fault: fl.filter(x=>x.by===id).length,
       stopMin: Math.round(sumBy(st.filter(x=>x.by===id),x=>+x.min||0)),
+      /* حضور و غیاب از همان رکوردهای att می‌آید؛ اگر فایل حضور وارد نشده
+         باشد صفر می‌ماند و در گزارش «ثبت نشده» نوشته می‌شود، نه صفرِ گمراه‌کننده. */
+      absent: ATT.filter(x=>x.contactId===id&&x.status&&x.status!=="حاضر").length,
+      attRows: ATT.filter(x=>x.contactId===id).length,
+      avgShift: mine.length?+(sumBy(mine,x=>+x.volume||0)/mine.length).toFixed(1):null,
       msg: msg.length, made: made.length, queued: queued.length,
       empty: empty.length, off: off.length,
       cover: msg.length?Math.round(made.length/msg.length*100):null,
@@ -8307,71 +8313,10 @@ function opmData(ym){
          days:new Set(R.map(x=>x.date)).size,rep:reps.length,iss:iss.length,
          msg:MS.length,made:MS.filter(x=>x.status==="done"&&(x.made||[]).length>0).length},
     noOp:{n:noOp.length,vol:+sumBy(noOp,x=>+x.volume||0).toFixed(1)},
+    attAny:ATT.length>0,
     evals:(S.opeval||[]).filter(x=>x.ym===ym)};
 }
 
-/* خوانشِ ماه: پیام‌های هر اوپراتور تکه‌تکه به مدل داده می‌شود (یک پیام هم
-   ممکن است بلند باشد، و یک ماه چند صد پیام). هر اوپراتور یک ارزیابی می‌گیرد.
-   عددها در پرسش به مدل داده می‌شوند تا دوباره نشمارد؛ ساختنِ عدد تازه ممنوع است. */
-const OPM_CHUNK=25;
-async function opmRun(ym){
-  const D=opmData(ym), box=document.getElementById("opmProg");
-  const say=t=>{ if(box) box.textContent=t; };
-  const ops=D.rows.filter(r=>r.msg>0);
-  if(!ops.length){ alert("برای این ماه پیامی از اوپراتورها نیست."); return; }
-  let done=0, fail=0;
-  for(const r of ops){
-    const parts=[];
-    for(let i=0;i<r.texts.length;i+=OPM_CHUNK) parts.push(r.texts.slice(i,i+OPM_CHUNK));
-    const notes=[];
-    for(let k=0;k<parts.length;k++){
-      say(`${r.name} — تکه‌ی ${fa(k+1)} از ${fa(parts.length)} (${fa(done)} از ${fa(ops.length)} اوپراتور تمام شد)`);
-      const pr=`پیام‌های زیر را یک «${r.name}»، اوپراتور بچینگ یک کارخانه بتن آماده، در ماه ${ymLabel(ym)} فرستاده است.
-عددهای سنجیده‌شده از روی رکوردها (اینها را دوباره نشمار و تغییر نده):
-تولید ${r.vol} مترمکعب در ${r.shifts} شیفت و ${r.days} روز؛ ${r.rep} تعمیر؛ ${r.iss} عیب اعلامی؛ ${r.fault} خرابی اعلامی؛ ${r.stopMin} دقیقه توقف.
-از ${r.msg} پیام این ماه، ${r.made} پیام به رکورد تبدیل شده و ${r.queued} هنوز خوانده نشده.
-
-کار تو این است:
-۱. بگو این پیام‌ها چه چیزی درباره‌ی کارِ او نشان می‌دهند که در عددهای بالا نیست.
-۲. کارهای فنی‌ای را که انجام داده ولی رکوردی از آن ساخته نشده، فهرست کن و تاریخ هر کدام را از خودِ پیام بیاور.
-۳. مشکلات تکرارشونده‌ای را که گزارش کرده نام ببر.
-۴. کیفیت گزارش‌دهی‌اش را بگو: کامل می‌نویسد یا کوتاه و ناقص.
-
-قاعده‌ها: هیچ عدد تازه‌ای نساز و هیچ عددی را تخمین نزن؛ اگر چیزی در پیام‌ها نیست بنویس «در پیام‌ها نبود».
-درباره‌ی شخصیت یا نیت او قضاوت نکن، فقط درباره‌ی کار. فارسی بنویس، کوتاه و بدون تعارف.
-فقط متن ارزیابی را برگردان، بدون عنوان و بدون جدول.
-
-پیام‌ها:
-${parts[k].map(x=>`[${x.d} ${x.tm}] ${x.b}`).join("\n")}`;
-      try{ const txt=await callClaude(pr);
-        notes.push(String(txt||"").trim());
-        await save("aiLog",{id:uid(),at:Date.now(),kind:"opmon",n:parts[k].length,ok:true,
-          raw:String(txt).slice(0,3000)});
-      }catch(e){ fail++;
-        await save("aiLog",{id:uid(),at:Date.now(),kind:"opmon",n:parts[k].length,ok:false,
-          err:String(e.message||e),raw:""});
-        say(`${r.name}: ${e.message||e}`);
-      }
-    }
-    if(notes.length){
-      const old=(S.opeval||[]).find(x=>x.ym===ym&&x.contactId===r.id);
-      const rec={id:old?old.id:uid(),ym,contactId:r.id,at:Date.now(),n:r.texts.length,
-        text:notes.join("\n\n"),by:meId()||"",byName:(ME&&ME.name)||""};
-      await save("opeval",rec);
-      done++;
-    }
-  }
-  say(fail?`${fa(done)} اوپراتور ارزیابی شد، ${fa(fail)} درخواست ناموفق بود.`
-          :`${fa(done)} اوپراتور ارزیابی شد.`);
-  render();
-}
-async function opmClear(ym){
-  const L=(S.opeval||[]).filter(x=>x.ym===ym);
-  if(!L.length) return;
-  if(!confirm(`${fa(L.length)} ارزیابی این ماه پاک شود؟`)) return;
-  for(const x of L) await del("opeval",x.id);
-  render();
-}
 
 /* ===================== تحویل و تحول شیفت (بند ۶ سند) =====================
    قاعده‌ی سند: «موارد باز تا زمان تعیین تکلیف نهایی در داشبورد باقی بمانند.»
@@ -8706,69 +8651,131 @@ function vHand(){
   </div>`;
 }
 
+/* ========== گزارش رسمی عملکرد اوپراتورها، برای ارائه به مدیریت ==========
+   هیچ قضاوتی دربارهٔ آدم‌ها در این گزارش نیست. فقط عدد، و هر عدد با منبعش.
+   «نکته‌ها» هم تحلیل نیستند؛ واقعیت‌هایی‌اند که از همین عددها درمی‌آیند و
+   فرمولشان نوشته شده، مثل «۴ شیفت بدون گزارش» — نه «بی‌انضباط است». */
+function opmFacts(D){
+  const F=[];
+  const R=D.rows.filter(r=>r.shifts||r.msg);
+  if(!R.length) return F;
+  const tot=sumBy(R,r=>r.vol);
+  for(const r of R){
+    const miss=Math.max(0,r.msg-r.made-r.off);
+    if(r.msg>=3&&miss>0)
+      F.push(`${r.name}: از ${fa(r.msg)} پیام این ماه، ${fa(miss)} پیام هنوز به رکورد تبدیل نشده.`);
+    if(r.shifts&&r.msg<r.shifts)
+      F.push(`${r.name}: ${fa(r.shifts)} شیفت کار کرده ولی ${fa(r.msg)} پیام فرستاده — ${fa(r.shifts-r.msg)} شیفت بدون گزارش.`);
+    if(D.attAny&&r.absent)
+      F.push(`${r.name}: ${fa(r.absent)} روز غیرحاضر در فایل حضور و غیاب.`);
+  }
+  if(D.noOp.n)
+    F.push(`${fa(D.noOp.n)} ثبت تولید به مقدار ${fa(D.noOp.vol)} مترمکعب اوپراتور مشخصی ندارد و در سهم هیچ‌کس نیامده.`);
+  if(tot>0){
+    const top=R.slice().sort((a,b)=>b.vol-a.vol)[0];
+    if(top&&top.vol>0) F.push(`بیشترین تولید: ${top.name} با ${fa(top.vol)} مترمکعب (${fa(Math.round(100*top.vol/tot))}٪ کل).`);
+  }
+  return F;
+}
+
+function opmBody(D,ym){
+  const na='<span class="m">ثبت نشده</span>';
+  const R=D.rows.filter(r=>r.shifts||r.msg||r.rep||r.iss);
+  const F=opmFacts(D);
+  /* مغایرت ماه: تفاوت تولیدِ ثبت‌شده‌ی کل کارخانه با جمع ثبت‌های اوپراتورها.
+     عمداً بین اوپراتورها تقسیم نمی‌شود — نمی‌دانیم مال کیست و حدس زدنش
+     یعنی گذاشتن عددی اشتباه جلوی مدیر دربارهٔ یک آدم مشخص. */
+  let GAP=null;
+  try{ const B=bfData(ym); if(B&&+B.gap>0.5) GAP=+B.gap; }catch(e){}
+  const tons=sumBy(R,r=>r.tons);
+  return `
+  <div class="card"><h3>خلاصه</h3>
+   <div class="kpis">
+     <div class="kpi"><div class="n">${fa(R.length)}</div><div class="l">اوپراتور</div></div>
+     <div class="kpi"><div class="n">${fa(D.tot.vol)}</div><div class="l">تولید (م³)</div></div>
+     <div class="kpi"><div class="n">${fa(+tons.toFixed(1))}</div><div class="l">تن</div></div>
+     <div class="kpi"><div class="n">${fa(D.tot.shifts)}</div><div class="l">شیفت</div></div>
+     <div class="kpi"><div class="n">${fa(D.tot.rep)}</div><div class="l">تعمیر</div></div>
+     <div class="kpi"><div class="n">${fa(D.tot.iss)}</div><div class="l">عیب اعلامی</div></div>
+     ${GAP!=null?`<div class="kpi"><div class="n">${fa(GAP)}</div><div class="l">مغایرت (م³)</div></div>`:""}
+   </div>
+   <div class="note">بازه: ${tdJs(D.f)} تا ${tdJs(D.t)}</div></div>
+
+  <div class="card"><h3>عملکرد به تفکیک اوپراتور</h3>
+   ${R.length?`<div class="scrollx"><table>
+     <tr><th>اوپراتور</th><th>روز کاری</th><th>شیفت</th><th>تولید (م³)</th><th>تن</th>
+         <th>میانگین هر شیفت</th><th>تعمیر</th><th>عیب اعلامی</th>
+         ${D.attAny?"<th>غیرحاضر</th>":""}<th>گزارش‌دهی</th></tr>
+     ${R.map(r=>`<tr>
+       <td>${esc(r.name)}</td><td>${fa(r.days)}</td><td>${fa(r.shifts)}</td>
+       <td>${fa(r.vol)}</td><td>${fa(r.tons)}</td>
+       <td>${r.avgShift==null?na:fa(r.avgShift)}</td>
+       <td>${fa(r.rep)}</td><td>${fa(r.iss)}</td>
+       ${D.attAny?`<td>${fa(r.absent)}</td>`:""}
+       <td>${r.msg?`${fa(r.made)} از ${fa(r.msg)}`:na}</td></tr>`).join("")}
+     <tr style="font-weight:700"><td>جمع</td><td></td><td>${fa(D.tot.shifts)}</td>
+       <td>${fa(D.tot.vol)}</td><td>${fa(+tons.toFixed(1))}</td><td></td>
+       <td>${fa(D.tot.rep)}</td><td>${fa(D.tot.iss)}</td>
+       ${D.attAny?"<td></td>":""}<td>${fa(D.tot.made)} از ${fa(D.tot.msg)}</td></tr>
+    </table></div>`:`<div class="empty">برای این بازه رکوردی از اوپراتورها نیست — داده ناکافی.</div>`}
+   <div class="note">«روز کاری» شمار روزهای یکتا با ثبت تولید. «شیفت» شمار ثبت‌های تولید.
+    «تن» جمع تنِ ثبت‌شده، و هرجا نبوده از مترمکعب ضرب در ${fa(M3_TON)}.
+    «تعمیر» و «عیب اعلامی» شمار رکوردهای گزارش کار اوپراتور.
+    «گزارش‌دهی» یعنی از پیام‌های فرستاده‌شده چند تا به رکورد تبدیل شده.</div>
+   ${D.attAny?"":`<div class="note">فایل حضور و غیاب این ماه وارد نشده، پس ستون غیرحاضر نیامده.</div>`}
+  </div>
+
+  ${GAP!=null?`<div class="card"><h3>مغایرت ماه</h3>
+    <div class="note">${fa(GAP)} مترمکعب از تولید ثبت‌شده‌ی کارخانه در جمع ثبت‌های
+     اوپراتورها نیامده. این عدد بین اوپراتورها تقسیم نشده، چون معلوم نیست سهم چه کسی است.
+     برای ریشه‌یابی، زیرگزارش «گزارش جامع بچینگ» را ببین.</div></div>`:""}
+
+  ${F.length?`<div class="card"><h3>نکته‌ها</h3>
+    ${F.map(x=>`<div class="item"><div class="t">${esc(x)}</div></div>`).join("")}
+    <div class="note">این موارد از همین عددهای بالا درمی‌آیند، نه از تحلیل متن پیام‌ها.</div>
+   </div>`:""}
+
+  <div class="card"><h3>منبع داده‌ها</h3>
+   <div class="note">تولید و شیفت از گزارش‌های تولید روزانه؛ تعمیر و عیب از گزارش کار اوپراتور؛
+    شمار پیام از پیامک‌های دریافتی؛ غیبت از فایل حضور و غیاب.
+    عددی که در این منابع نباشد در گزارش نیامده و جایش «ثبت نشده» نوشته شده.</div>
+  </div>`;
+}
+
+async function opmShare(){
+  const ym=bfYM(), D=opmData(ym);
+  const html=`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>گزارش عملکرد اوپراتورها — ${ymLabel(ym)}</title>
+<style>:root{--surface:#fff;--surface2:#eef2f6;--line:#d9e0e8;--text:#17202b;--muted:#5d6b7c}
+*{box-sizing:border-box}body{margin:0;padding:14px;background:#f4f6f9;color:var(--text);font-family:Vazirmatn,Tahoma,sans-serif;font-size:13px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;break-inside:avoid}
+.card h3{margin:0 0 8px;font-size:15px}.note,.m{color:var(--muted);font-size:12px;margin:4px 0}.empty{color:var(--muted);font-size:12px}
+.kpis{display:flex;flex-wrap:wrap;gap:8px}.kpi{background:var(--surface2);border-radius:10px;padding:8px 10px;min-width:110px}
+.kpi .n{font-size:17px;font-weight:700}.kpi .l{font-size:11px;color:var(--muted)}
+.item{border-top:1px solid var(--line);padding:6px 0}.item .t{font-weight:600}
+.scrollx{overflow-x:auto}table{width:100%;border-collapse:collapse;margin:6px 0;font-size:12px}
+th,td{border:1px solid var(--line);padding:5px 6px;text-align:right}th{background:var(--surface2)}
+@media print{body{background:#fff}}</style></head><body>
+<h2 style="margin:0 0 4px">گزارش عملکرد اوپراتورهای بچینگ</h2>
+<div class="m" style="margin:0 0 10px">کارخانه بتن آماده سبحان • ${ymLabel(ym)}</div>
+${opmBody(D,ym)}</body></html>`;
+  await saveShare(`گزارش-عملکرد-اوپراتور-${toEn(ym).replace(/\//g,"-")}.html`,
+    new TextEncoder().encode(html),"text/html");
+}
+
 function vOpMon(){
   const ym=bfYM(), D=opmData(ym);
-  const cv=r=>r.cover==null?'<span class="m">—</span>'
-    :`<span style="color:${r.cover>=80?"var(--ok)":r.cover>=50?"var(--warn)":"var(--bad)"}">${fa(r.cover)}٪</span>`;
-  const ev=id=>(D.evals.find(x=>x.contactId===id)||null);
   const low=D.rows.filter(r=>r.msg>=3&&r.cover!=null&&r.cover<80);
-
-  return `${/* انتخاب ماه، همان سبکِ گزارش جامع بچینگ */""}
+  return `
   <div class="card"><h3>ماه گزارش</h3>
    <div class="chips">${bfMonths(14).map(y=>`<button class="chip ${y===ym?"on":""}" data-bfym="${esc(y)}">${ymLabel(y)}</button>`).join("")}</div>
-   <div class="note">دامنه: فقط اوپراتورهای بچینگ. بازه: ${tdJs(D.f)} تا ${tdJs(D.t)}.</div></div>
-
-  <div class="card"><h3>عملکرد از روی رکوردها</h3>
-   ${D.has?`<div class="scrollx"><table>
-     <tr><th>اوپراتور</th><th>شیفت</th><th>روز</th><th>تولید (م³)</th><th>تن</th>
-         <th>تعمیر</th><th>عیب اعلامی</th><th>خرابی اعلامی</th><th>توقف (دقیقه)</th></tr>
-     ${D.rows.map(r=>`<tr><td>${esc(r.name)}</td><td>${fa(r.shifts)}</td><td>${fa(r.days)}</td>
-       <td>${fa(r.vol)}</td><td>${fa(r.tons)}</td><td>${fa(r.rep)}</td><td>${fa(r.iss)}</td>
-       <td>${fa(r.fault)}</td><td>${fa(r.stopMin)}</td></tr>`).join("")}
-     <tr style="font-weight:600"><td>جمع</td><td>${fa(D.tot.shifts)}</td><td>${fa(D.tot.days)}</td>
-       <td>${fa(D.tot.vol)}</td><td></td><td>${fa(D.tot.rep)}</td><td>${fa(D.tot.iss)}</td><td></td><td></td></tr>
-    </table></div>
-    ${D.noOp.n?`<div class="note" style="color:var(--warn)">${fa(D.noOp.n)} ثبت تولید (${fa(D.noOp.vol)} م³) اوپراتور مشخصی ندارد و در هیچ سطری نیامده.</div>`:""}
-    <div class="note">فرمول هر ستون: «شیفت» شمار ثبت‌های تولید، «روز» شمار روزهای یکتا،
-     «تولید» جمع م³ همان ثبت‌ها، «تن» جمع تن (نبودش از م³ × ${fa(M3_TON)}).
-     «تعمیر» و «عیب اعلامی» شمار رکوردهای گزارش کار اوپراتور.
-     «خرابی اعلامی» و «توقف» فقط آنهایی است که <b>خودش اعلام کرده</b>، نه هر خرابی در شیفتش —
-     شیفتِ خرابی در رکورد نیست و نسبت‌دادنش به شیفت حدس می‌شد.</div>`
-    :`<div class="note">برای این ماه هیچ رکوردی از اوپراتورها نیست — <b>داده ناکافی</b>.
-      جدولِ پر از صفر نشان نمی‌دهیم، چون صفر یعنی «کاری نکرد» و این با «داده نداریم» یکی نیست.</div>`}
-  </div>
-
-  <div class="card"><h3>پوشش گزارش‌دهی</h3>
-   ${D.rows.some(r=>r.msg)?`<div class="scrollx"><table>
-     <tr><th>اوپراتور</th><th>پیام ماه</th><th>رکورد شد</th><th>هنوز خوانده نشده</th>
-         <th>بی‌رکورد</th><th>کنار گذاشته</th><th>پوشش</th></tr>
-     ${D.rows.filter(r=>r.msg).map(r=>`<tr><td>${esc(r.name)}</td><td>${fa(r.msg)}</td>
-       <td>${fa(r.made)}</td><td>${fa(r.queued)}</td><td>${fa(r.empty)}</td>
-       <td>${fa(r.off)}</td><td>${cv(r)}</td></tr>`).join("")}
-    </table></div>
-    ${low.length?`<div class="note" style="color:var(--warn)">عددهای بالا برای
-      ${low.map(r=>esc(r.name)).join("، ")} کمتر از واقع است: بخشی از پیام‌هایشان هنوز رکورد نشده.</div>`:""}
-    <div class="note">این جدول می‌گوید چقدر می‌شود به جدول بالا اعتماد کرد.
-     «رکورد شد» یعنی از آن پیام دست‌کم یک رکورد درآمده. «بی‌رکورد» یعنی پیام خوانده شد
-     ولی چیزی از آن ساخته نشد (تعارف، پرسش شخصی، یا متنی که خوانش خودکار نفهمیده).</div>`
-    :`<div class="note">برای این ماه پیامکی از اوپراتورها ثبت نشده.</div>`}
-  </div>
-
-  <div class="card"><h3>خوانش هوش مصنوعی</h3>
-   ${AI_ON()?`<div class="row"><button class="primary" id="opmRun">خواندن پیام‌های ${ymLabel(ym)}</button>
-     ${D.evals.length?`<button id="opmClr">پاک کردن ارزیابی‌های این ماه</button>`:""}</div>
-    <div id="opmProg" class="note"></div>`
-    :`<div class="note" style="color:var(--warn)">سرویس هوش مصنوعی تنظیم نشده.
-      در تب تنظیمات آدرس سرور دستیار و رمز اپ را وارد کن، و روی سرور
-      <code>AI_URL</code> و <code>AI_KEY</code> را بگذار.</div>`}
-   ${D.rows.filter(r=>ev(r.id)).map(r=>{ const e=ev(r.id);
-     return `<div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:10px">
-      <div style="font-weight:600">${esc(r.name)}</div>
-      <div class="m"><span class="tag">${fa(e.n||0)} پیام</span> <span class="tag">${tdJs(localISO(new Date(+e.at||Date.now())))}</span></div>
-      <div style="margin-top:6px;white-space:pre-wrap">${esc(cleanMd(e.text||""))}</div></div>`;}).join("")}
-   <div class="note">این بخش را مدل نوشته، نه برنامه. عددهای جدولِ بالا از رکوردها می‌آید؛
-    اینجا فقط خوانشِ متنِ پیام‌هاست و پیش از ارائه به مدیر باید خودت آن را بخوانی.</div>
-  </div>`;
+   <div class="row" style="margin-top:8px"><button class="primary" id="opmOut">خروجی برای ارائه به مدیریت</button></div>
+   <div class="note">دامنه: اوپراتورهای بچینگ. خروجی یک فایل است که می‌شود چاپ کرد یا فرستاد.</div></div>
+  ${opmBody(D,ym)}
+  ${low.length?`<div class="card" style="border-color:var(--warn)"><h3>پیش از ارائه</h3>
+    <div class="note" style="color:var(--warn)">پوشش گزارش‌دهی ${low.map(r=>esc(r.name)).join("، ")}
+     زیر ۸۰٪ است، یعنی عدد تولیدشان کمتر از واقع است. پیش از دادن گزارش به مدیر،
+     پیام‌های خوانده‌نشده‌ی تب پیامک را تعیین تکلیف کن.</div></div>`:""}`;
 }
 
 function vBatchFull(){ const ym=bfYM(), D=bfData(ym), has=new Set(S.msum.map(x=>x.ym));
@@ -10358,6 +10365,7 @@ document.addEventListener("click",async e=>{
   if(b.dataset.monym){ LS.set("monYM",b.dataset.monym); render(); return; }
   if(b.dataset.bfym){ LS.set("bfYM",b.dataset.bfym); render(); return; }
   if(b.id==="bfOut"){ await bfShare(); return; }
+  if(b.id==="opmOut"){ await opmShare(); return; }
   if(b.dataset.hvsh){ LS.set("hvShift",b.dataset.hvsh); render(); return; }
   if(b.dataset.hvnew||b.dataset.hvedit){ hvCompose(LS.get("hvDate",todayISO()),LS.get("hvShift",hvShifts()[0])); return; }
   if(b.id==="hvAdd"){ const H=window.__hv; if(H){ H.items.push({id:uid(),src:"",kind:"other",
@@ -10368,8 +10376,6 @@ document.addEventListener("click",async e=>{
     await hvSave(H.d,H.sh,items,note); window.__hv=null; modalClose(); render(); return; }
   if(b.dataset.hvack){ await hvAck(b.dataset.hvack); return; }
   if(b.dataset.hvset){ const [h,i,st]=b.dataset.hvset.split("|"); await hvSet(h,i,st); return; }
-  if(b.id==="opmRun"){ b.disabled=true; try{ await opmRun(bfYM()); } finally{ b.disabled=false; } return; }
-  if(b.id==="opmClr"){ await opmClear(bfYM()); return; }
   if(b.id==="monOut"){ const ym=LS.get("monYM","")||monYMs()[0]||lastYM(), D=monData(ym);
     const T=(h,rows)=>`<table><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
     const html=`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>گزارش ${ymLabel(ym)}</title>
