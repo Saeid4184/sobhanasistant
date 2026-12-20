@@ -1386,7 +1386,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.0.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.1.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -8678,6 +8678,75 @@ function opmFacts(D){
   return F;
 }
 
+/* تقویم ماه: هر روز × هر شیفت. سلول پر یعنی ثبت هست، خالی یعنی آن شیفت
+   گزارشی نداده. روزهای آینده خالی نشان داده نمی‌شوند، چون هنوز نرسیده‌اند
+   و «جا افتاده» شمردنشان غلط است. */
+function opmDays(ym){
+  const {f,t}=bfRange(ym), SH=hvShifts(), today=todayISO();
+  const P=(S.opprod||[]).filter(x=>inR(x.date,f,t));
+  const out=[];
+  for(let d=f; d<=t; d=addDays(d,1)){
+    if(d>today) break;
+    const cells=SH.map(sh=>{
+      const rs=P.filter(x=>x.date===d&&String(x.shift||"")===sh);
+      return {sh, rows:rs};
+    });
+    const any=cells.some(c=>c.rows.length);
+    out.push({date:d, cells, any, miss:cells.filter(c=>!c.rows.length).length});
+  }
+  return {days:out, shifts:SH,
+    manual:P.filter(x=>x.src==="manual").length,
+    sms:P.filter(x=>x.src==="sms").length,
+    fix:P.filter(x=>x.src==="sms-fix").length,
+    other:P.filter(x=>!["manual","sms","sms-fix"].includes(String(x.src||""))).length};
+}
+
+function opmCellBox(date,shift,id){
+  const r=id?(S.opprod||[]).find(x=>x.id===id):null;
+  const ops=opmOps();
+  const mach=(S.machines||[]).filter(m=>m.active!==false&&/بچینگ/.test(String(m.type||"")+String(m.name||"")));
+  const M=mach.length?mach:(S.machines||[]).filter(m=>m.active!==false);
+  showModal(`<h3>${r?"اصلاح ثبت":"ثبت دستی"} — ${tdJs(date)} • شیفت ${esc(shift)}</h3>
+   ${r&&r.src==="sms"?`<div class="note" style="color:var(--warn)">این ثبت از پیامک درآمده.
+     اصلاحش اینجا ثبت می‌شود و در گزارش «اصلاح‌شده» شمرده می‌شود.</div>`:""}
+   <label>اوپراتور</label>
+   <select id="ocOp">${ops.map(c=>`<option value="${c.id}" ${r&&r.contactId===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
+   <label>دستگاه</label>
+   <select id="ocM">${M.map(m=>`<option value="${m.id}" ${r&&r.machineId===m.id?"selected":""}>${esc(m.name||m.code||"")}</option>`).join("")}</select>
+   <label>حجم تولید (مترمکعب)</label>
+   <input id="ocV" inputmode="decimal" dir="ltr" value="${r?fa0(r.volume):""}">
+   <label>تن (اختیاری — خالی بگذار تا از حجم حساب شود)</label>
+   <input id="ocT" inputmode="decimal" dir="ltr" value="${r&&+r.tons?fa0(r.tons):""}">
+   <label>تعداد بارگیری (اختیاری)</label>
+   <input id="ocL" inputmode="numeric" dir="ltr" value="${r&&+r.loads?fa0(r.loads):""}">
+   <label>توضیح</label>
+   <input id="ocN" value="${r?esc(r.note||""):""}">
+   <div class="row" style="margin-top:10px">
+     <button class="primary" id="ocSave" data-d="${esc(date)}" data-sh="${esc(shift)}" data-id="${esc(id||"")}">ثبت</button>
+     ${r?`<button id="ocDel" data-id="${esc(r.id)}">حذف</button>`:""}
+     <button data-x="1">انصراف</button></div>`);
+}
+const fa0=v=>v==null||v===""?"":String(toEn(String(v)));
+
+async function opmCellSave(date,shift,id){
+  const v=+toEn(gv("ocV"));
+  if(!(v>0)){ alert("حجم تولید را بنویس."); return false; }
+  const old=id?(S.opprod||[]).find(x=>x.id===id):null;
+  const tn=toEn(gv("ocT")), ld=toEn(gv("ocL"));
+  const rec={ id:id||("mn_"+uid()), date, shift,
+    contactId:gv("ocOp"), machineId:gv("ocM"),
+    volume:v, tons:tn===""?+(v*M3_TON).toFixed(1):(+tn||0),
+    loads:ld===""?(old?+old.loads||0:0):(+ld||0),
+    grade:old?old.grade||"":"", note:gv("ocN"),
+    /* ثبتی که از پیامک آمده و دست‌کاری شده، دیگر «پیامکی خام» نیست. */
+    src:old?(old.src==="sms"?"sms-fix":old.src||"manual"):"manual",
+    by:meId()||"", byName:(ME&&ME.name)||"", at:Date.now(),
+    hist:(old&&old.hist||[]).concat(old?[{at:Date.now(),by:meId()||"",v:+old.volume||0}]:[]) };
+  await save("opprod",rec);
+  try{ await syncProdDay(date); }catch(e){}
+  return true;
+}
+
 function opmBody(D,ym){
   const na='<span class="m">ثبت نشده</span>';
   const R=D.rows.filter(r=>r.shifts||r.msg||r.rep||r.iss);
@@ -8687,6 +8756,15 @@ function opmBody(D,ym){
      یعنی گذاشتن عددی اشتباه جلوی مدیر دربارهٔ یک آدم مشخص. */
   let GAP=null;
   try{ const B=bfData(ym); if(B&&+B.gap>0.5) GAP=+B.gap; }catch(e){}
+  /* مدیر باید بداند چه بخشی از این عددها از پیامک آمده و چه بخشی با دست
+     کامل شده. بدون این، گزارش کامل‌تر از آنچه هست به نظر می‌رسد. */
+  let SRC=null;
+  try{ const G=opmDays(ym);
+    const miss=G.days.reduce((x,d)=>x+d.miss,0);
+    if(G.sms+G.manual+G.other>0) SRC={sms:G.sms,manual:G.manual,fix:
+      (S.opprod||[]).filter(x=>inR(x.date,D.f,D.t)&&x.src==="sms-fix").length,
+      other:G.other,miss};
+  }catch(e){}
   const tons=sumBy(R,r=>r.tons);
   return `
   <div class="card"><h3>خلاصه</h3>
@@ -8724,6 +8802,17 @@ function opmBody(D,ym){
     «گزارش‌دهی» یعنی از پیام‌های فرستاده‌شده چند تا به رکورد تبدیل شده.</div>
    ${D.attAny?"":`<div class="note">فایل حضور و غیاب این ماه وارد نشده، پس ستون غیرحاضر نیامده.</div>`}
   </div>
+
+  ${SRC?`<div class="card"><h3>کامل بودن داده</h3>
+    <div class="scrollx"><table>
+      <tr><th>از پیامک</th><th>اصلاح‌شده</th><th>ثبت دستی</th>${SRC.other?"<th>سایر</th>":""}<th>شیفت بدون ثبت</th></tr>
+      <tr><td>${fa(SRC.sms)}</td><td>${fa(SRC.fix)}</td><td>${fa(SRC.manual)}</td>
+        ${SRC.other?`<td>${fa(SRC.other)}</td>`:""}
+        <td${SRC.miss?' style="color:var(--warn)"':""}>${fa(SRC.miss)}</td></tr>
+    </table></div>
+    <div class="note">«اصلاح‌شده» یعنی از پیامک آمده ولی بعداً دستی درست شده.
+     «شیفت بدون ثبت» یعنی برای آن شیفت نه پیامکی آمده و نه کسی دستی وارد کرده،
+     پس تولید آن شیفت در هیچ عددی نیست.</div></div>`:""}
 
   ${GAP!=null?`<div class="card"><h3>مغایرت ماه</h3>
     <div class="note">${fa(GAP)} مترمکعب از تولید ثبت‌شده‌ی کارخانه در جمع ثبت‌های
@@ -8763,6 +8852,46 @@ ${opmBody(D,ym)}</body></html>`;
     new TextEncoder().encode(html),"text/html");
 }
 
+/* تقویم پر کردنی. فقط برای کسی که اجازه‌ی نوشتن دارد؛ مدیر آن را
+   خواندنی می‌بیند تا بداند کدام شیفت‌ها بی‌گزارش مانده‌اند. */
+function opmCal(ym){
+  const G=opmDays(ym), w=can("w");
+  const miss=G.days.reduce((a,d)=>a+d.miss,0);
+  const only=LS.get("opmOnlyMiss",false);
+  const DAYS=only?G.days.filter(d=>d.miss):G.days;
+  const cell=(d,c)=>{
+    if(!c.rows.length)
+      return `<td style="text-align:center">${w
+        ?`<button class="ghost" data-ocadd="${esc(d.date)}|${esc(c.sh)}" style="padding:2px 8px">ثبت</button>`
+        :'<span style="color:var(--warn)">—</span>'}</td>`;
+    return `<td>${c.rows.map(r=>`<div${w?` data-ocedit="${esc(r.id)}" style="cursor:pointer"`:""}>
+      <b>${fa(r.volume)}</b> <span class="m">${esc(cName(r.contactId)||"؟")}</span>
+      ${r.src==="manual"?'<span class="tag">دستی</span>':r.src==="sms-fix"?'<span class="tag">اصلاح‌شده</span>':""}
+      </div>`).join("")}</td>`;
+  };
+  return `<div class="card"><h3>روزهای ماه</h3>
+   ${miss?`<div class="row" style="margin-bottom:8px">
+     <button class="chip ${only?"on":""}" id="opmOnly">فقط شیفت‌های بدون ثبت (${fa(miss)})</button></div>`:""}
+   ${G.days.length?`<div class="scrollx"><table>
+     <tr><th>تاریخ</th>${G.shifts.map(x=>`<th>شیفت ${esc(x)}</th>`).join("")}</tr>
+     ${DAYS.map(d=>`<tr${d.miss===G.shifts.length?' style="background:var(--surface2)"':""}>
+       <td>${tdJs(d.date)}</td>${d.cells.map(c=>cell(d,c)).join("")}</tr>`).join("")}
+    </table></div>
+    ${only&&!DAYS.length?`<div class="note" style="color:var(--ok)">هیچ شیفتی بدون ثبت نمانده.</div>`:""}
+    <div class="row" style="flex-wrap:wrap;gap:6px">
+      <span class="tag">${fa(G.sms)} از پیامک</span>
+      ${G.fix?`<span class="tag">${fa(G.fix)} اصلاح‌شده</span>`:""}
+      <span class="tag">${fa(G.manual)} دستی</span>
+      ${G.other?`<span class="tag">${fa(G.other)} سایر</span>`:""}
+      ${miss?`<span class="tag" style="color:var(--warn)">${fa(miss)} شیفت بدون ثبت</span>`:""}
+    </div>
+    <div class="note">${w?"روی هر خانه‌ی خالی «ثبت» بزن تا دستی پر شود، و روی ثبت موجود بزن تا اصلاحش کنی. ":""}
+     روزهای آینده نیامده‌اند. ثبت‌های دستی و اصلاح‌شده نشان‌دار می‌مانند تا در گزارش معلوم باشد
+     چه بخشی از ماه با دست کامل شده.</div>`
+    :`<div class="note">برای این ماه روزی نیست.</div>`}
+  </div>`;
+}
+
 function vOpMon(){
   const ym=bfYM(), D=opmData(ym);
   const low=D.rows.filter(r=>r.msg>=3&&r.cover!=null&&r.cover<80);
@@ -8771,6 +8900,7 @@ function vOpMon(){
    <div class="chips">${bfMonths(14).map(y=>`<button class="chip ${y===ym?"on":""}" data-bfym="${esc(y)}">${ymLabel(y)}</button>`).join("")}</div>
    <div class="row" style="margin-top:8px"><button class="primary" id="opmOut">خروجی برای ارائه به مدیریت</button></div>
    <div class="note">دامنه: اوپراتورهای بچینگ. خروجی یک فایل است که می‌شود چاپ کرد یا فرستاد.</div></div>
+  ${opmCal(ym)}
   ${opmBody(D,ym)}
   ${low.length?`<div class="card" style="border-color:var(--warn)"><h3>پیش از ارائه</h3>
     <div class="note" style="color:var(--warn)">پوشش گزارش‌دهی ${low.map(r=>esc(r.name)).join("، ")}
@@ -10365,6 +10495,14 @@ document.addEventListener("click",async e=>{
   if(b.dataset.monym){ LS.set("monYM",b.dataset.monym); render(); return; }
   if(b.dataset.bfym){ LS.set("bfYM",b.dataset.bfym); render(); return; }
   if(b.id==="bfOut"){ await bfShare(); return; }
+  if(b.id==="opmOnly"){ LS.set("opmOnlyMiss",!LS.get("opmOnlyMiss",false)); render(); return; }
+  if(b.dataset.ocadd){ const [d,sh]=b.dataset.ocadd.split("|"); opmCellBox(d,sh,""); return; }
+  if(b.dataset.ocedit){ const r=(S.opprod||[]).find(x=>x.id===b.dataset.ocedit);
+    if(r) opmCellBox(r.date,String(r.shift||""),r.id); return; }
+  if(b.id==="ocSave"){ if(await opmCellSave(b.dataset.d,b.dataset.sh,b.dataset.id)){ modalClose(); render(); } return; }
+  if(b.id==="ocDel"){ const r=(S.opprod||[]).find(x=>x.id===b.dataset.id);
+    if(r&&confirm("این ثبت حذف شود؟")){ await del("opprod",r.id);
+      try{ await syncProdDay(r.date); }catch(e){} modalClose(); render(); } return; }
   if(b.id==="opmOut"){ await opmShare(); return; }
   if(b.dataset.hvsh){ LS.set("hvShift",b.dataset.hvsh); render(); return; }
   if(b.dataset.hvnew||b.dataset.hvedit){ hvCompose(LS.get("hvDate",todayISO()),LS.get("hvShift",hvShifts()[0])); return; }
