@@ -66,13 +66,18 @@ const t=(n,c)=>{ c?(ok++,console.log("  ✓ "+n)):(bad++,console.log("  ✗ "+n)
  t("روز حاضر غیبت شمرده نشد", withAtt.abs===1);
  t("غیبت در نکته‌ها هم آمد", /روز غیرحاضر در فایل حضور/.test(withAtt.h));
 
- // «شیفت بدون گزارش» واقعیت است نه قضاوت — اوپراتوری که کمتر از شیفت‌هایش پیام داده
- const gap=await p.evaluate(()=>{
-   S.opprod.push({id:"o9",date:"2026-10-29",contactId:"c2",machineId:"b1",volume:30,shift:"شب"},
-                 {id:"o10",date:"2026-10-30",contactId:"c2",machineId:"b1",volume:30,shift:"شب"});
-   return opmFacts(opmData("1405/08")).filter(x=>/بدون گزارش/.test(x));
+ // یک پیامک چند رکورد تولید می‌سازد (A/B/C)، پس شمار رکورد شمار شیفت نیست.
+ // مقایسه‌شان ادعای غلط «شیفت بدون گزارش» می‌ساخت؛ باید برداشته شده باشد.
+ const sh=await p.evaluate(()=>{
+   S.opprod.push({id:"s_z_0",date:"2026-10-29",shift:"شب",contactId:"c2",machineId:"b1",volume:30,src:"sms"},
+                 {id:"s_z_1",date:"2026-10-29",shift:"شب",contactId:"c2",machineId:"b1",volume:40,src:"sms"},
+                 {id:"s_z_2",date:"2026-10-29",shift:"شب",contactId:"c2",machineId:"b1",volume:20,src:"sms"});
+   const D=opmData("1405/08"), r=D.rows.find(x=>x.id==="c2");
+   return {shifts:r.shifts, recs:r.recs,
+     facts:opmFacts(D).filter(x=>/بدون گزارش/.test(x))};
  });
- t("شیفت بدون گزارش به‌صورت عدد گفته شد"+(gap[0]?": "+gap[0]:""), gap.length>=1);
+ t("سه رکورد یک شیفت، یک شیفت شمرده شد (شیفت "+sh.shifts+" / رکورد "+sh.recs+")", sh.recs-sh.shifts>=2);
+ t("ادعای غلط «شیفت بدون گزارش» دیگر ساخته نمی‌شود", sh.facts.length===0);
 
  // ماه بی‌داده
  const empty=await p.evaluate(()=>{ LS.set("bfYM","1404/01");

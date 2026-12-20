@@ -1386,7 +1386,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.1.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.1.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -8283,7 +8283,10 @@ function opmData(ym){
     const off=msg.filter(x=>x.status==="archived"||x.status==="removed");
     return {
       id, name:cName(id)||"نامشخص",
-      shifts: mine.length,
+      /* یک پیامک برای هر بچینگ یک رکورد می‌سازد، پس شمار رکورد با شمار
+         شیفت یکی نیست. شیفت = ترکیب یکتای تاریخ و شیفت. */
+      shifts: new Set(mine.map(x=>x.date+"|"+String(x.shift||""))).size,
+      recs: mine.length,
       days: new Set(mine.map(x=>x.date)).size,
       vol: +sumBy(mine,x=>+x.volume||0).toFixed(1),
       tons: +sumBy(mine,x=>+x.tons||(+x.volume||0)*M3_TON).toFixed(1),
@@ -8309,7 +8312,8 @@ function opmData(ym){
   /* هیچ رکوردی در کل ماه نبود؟ آن‌وقت جدول عدد نمی‌دهد، «داده ناکافی» می‌دهد. */
   const has=!!(R.length||reps.length||iss.length||MS.length);
   return {ym,f,t,rows,has,
-    tot:{vol:+sumBy(R,x=>+x.volume||0).toFixed(1),shifts:R.length,
+    tot:{vol:+sumBy(R,x=>+x.volume||0).toFixed(1),
+         shifts:new Set(R.map(x=>x.date+"|"+String(x.shift||""))).size,recs:R.length,
          days:new Set(R.map(x=>x.date)).size,rep:reps.length,iss:iss.length,
          msg:MS.length,made:MS.filter(x=>x.status==="done"&&(x.made||[]).length>0).length},
     noOp:{n:noOp.length,vol:+sumBy(noOp,x=>+x.volume||0).toFixed(1)},
@@ -8664,8 +8668,9 @@ function opmFacts(D){
     const miss=Math.max(0,r.msg-r.made-r.off);
     if(r.msg>=3&&miss>0)
       F.push(`${r.name}: از ${fa(r.msg)} پیام این ماه، ${fa(miss)} پیام هنوز به رکورد تبدیل نشده.`);
-    if(r.shifts&&r.msg<r.shifts)
-      F.push(`${r.name}: ${fa(r.shifts)} شیفت کار کرده ولی ${fa(r.msg)} پیام فرستاده — ${fa(r.shifts-r.msg)} شیفت بدون گزارش.`);
+    /* مقایسه‌ی شمار شیفت با شمار پیام برداشته شد: یک پیام می‌تواند چند
+       بچینگ و کل یک شیفت را پوشش بدهد، پس کم‌بودن پیام از شیفت به معنای
+       «شیفت بدون گزارش» نیست. شیفتِ واقعاً بی‌ثبت در تقویم ماه دیده می‌شود. */
     if(D.attAny&&r.absent)
       F.push(`${r.name}: ${fa(r.absent)} روز غیرحاضر در فایل حضور و غیاب.`);
   }
@@ -8796,7 +8801,8 @@ function opmBody(D,ym){
        <td>${fa(D.tot.rep)}</td><td>${fa(D.tot.iss)}</td>
        ${D.attAny?"<td></td>":""}<td>${fa(D.tot.made)} از ${fa(D.tot.msg)}</td></tr>
     </table></div>`:`<div class="empty">برای این بازه رکوردی از اوپراتورها نیست — داده ناکافی.</div>`}
-   <div class="note">«روز کاری» شمار روزهای یکتا با ثبت تولید. «شیفت» شمار ثبت‌های تولید.
+   <div class="note">«روز کاری» شمار روزهای یکتا با ثبت تولید.
+    «شیفت» شمار شیفت‌های یکتا — یک پیامک که چند بچینگ را گزارش می‌کند یک شیفت است، نه چند تا.
     «تن» جمع تنِ ثبت‌شده، و هرجا نبوده از مترمکعب ضرب در ${fa(M3_TON)}.
     «تعمیر» و «عیب اعلامی» شمار رکوردهای گزارش کار اوپراتور.
     «گزارش‌دهی» یعنی از پیام‌های فرستاده‌شده چند تا به رکورد تبدیل شده.</div>
