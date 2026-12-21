@@ -1,8 +1,10 @@
 /* سرویس‌ورکر دستیار سبحان بتن
    راهبرد: از کش بده، در پس‌زمینه تازه کن.
    اپ یک فایل بزرگ است و شبکه کارخانه کند؛ باز شدن نباید منتظر شبکه بماند.
-   با هر انتشار، فقط APP_VERSION را بالا ببر. */
-const APP_VERSION='1.6.1';
+   با هر انتشار، APP_VERSION را با APP_BUILD در index.html یکی نگه دار؛
+   t-version.js همین را می‌پاید. اگر عقب بماند، مرورگر نسخه‌ی قدیمی را
+   از کش می‌دهد و اصلاحات دیده نمی‌شود. */
+const APP_VERSION='2.2.0';
 const CACHE='sobhan-v'+APP_VERSION;
 
 const PRECACHE=['./','./index.html','./manifest.json',
