@@ -23,7 +23,9 @@ const AI_MODEL= process.env.AI_MODEL || "";
 /* کامنتِ ته خط در EnvironmentFile جزو مقدار خوانده می‌شود؛
    پس تا اولین فاصله یا # بریده می‌شود تا یک اشتباه تایپی سرویس را نخواباند. */
 const AI_FMT  = (process.env.AI_FORMAT || "openai").toLowerCase().trim().split(/[\s#]/)[0];
-const MAXTOK  = +(process.env.AI_MAX_TOKENS || 4096);
+/* سقف پیش‌فرض بالا نگه داشته می‌شود: مدل‌های تازه توکنِ استدلال را هم از
+   همین سهم برمی‌دارند و با ۴۰۹۶ پاسخ وسط کار قطع می‌شد. */
+const MAXTOK  = +(process.env.AI_MAX_TOKENS || 16384);
 const TIMEOUT = +(process.env.AI_TIMEOUT_S || 120) * 1000;
 const MAXCH   = +(process.env.AI_MAX_CHARS || 120000);
 /* فقط این نشانی‌ها اجازه دارند به رله وصل شوند. خالی یعنی هر نشانی. */

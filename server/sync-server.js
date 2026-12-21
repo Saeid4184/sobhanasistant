@@ -76,7 +76,7 @@ const AI_MODEL  = process.env.AI_MODEL  || "";
 /* کامنتِ ته خط در EnvironmentFile جزو مقدار خوانده می‌شود؛
    پس تا اولین فاصله یا # بریده می‌شود تا یک اشتباه تایپی سرویس را نخواباند. */
 const AI_FORMAT = (process.env.AI_FORMAT || "openai").toLowerCase().trim().split(/[\s#]/)[0];
-const AI_MAXTOK = +(process.env.AI_MAX_TOKENS || 4096);
+const AI_MAXTOK = +(process.env.AI_MAX_TOKENS || 16384);
 const AI_TIMEOUT= +(process.env.AI_TIMEOUT_S || 120) * 1000;
 const AI_MAXCH  = +(process.env.AI_MAX_CHARS || 120000);   // سقف اندازه‌ی پرسش
 /* دسترسی سرور ایران به سرویس‌های هوش مصنوعی بسته است. دو راه:
