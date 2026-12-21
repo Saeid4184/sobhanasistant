@@ -387,6 +387,9 @@ details.item>summary{font-size:14px}
   background:var(--accent);color:#fff;font-size:24px;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
 .advice{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--surface2);font-size:13px;line-height:1.9}
 .linkbtn{background:none;border:none;color:var(--brand);font-family:inherit;font-size:13px;padding:0;cursor:pointer;text-decoration:underline}
+.opmed{cursor:pointer;border:1px dashed var(--line);border-radius:7px;padding:2px 5px;margin-bottom:3px}
+.opmed:hover,.opmed:active{background:var(--surface2);border-style:solid;border-color:var(--brand)}
+.opmpen{color:var(--brand);font-size:11px;margin-inline-end:4px}
 .grid3{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:6px;margin-top:4px}.grid3 input,.grid3 select{padding:8px 6px;font-size:13px}
 .attrow{padding:8px 0;border-bottom:1px solid var(--line)}.attrow .t{font-weight:700;font-size:14px}
 .calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.calg i{font-style:normal;font-size:12px;color:var(--muted)}
@@ -1386,7 +1389,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.1.3";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.2.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -8731,10 +8734,13 @@ function opmDays(ym){
       const rs=P.filter(x=>x.date===d&&String(x.shift||"")===sh);
       return {sh, rows:rs};
     });
-    const any=cells.some(c=>c.rows.length);
-    out.push({date:d, cells, any, miss:cells.filter(c=>!c.rows.length).length});
+    /* ثبتی که شیفتش خالی یا ناشناس است در هیچ ستونی نمی‌افتاد و نامرئی می‌ماند؛
+       حالا ستون «بدون شیفت» دارد تا بشود شیفتش را درست کرد. */
+    const oth=P.filter(x=>x.date===d&&SH.indexOf(String(x.shift||""))<0);
+    const any=cells.some(c=>c.rows.length)||!!oth.length;
+    out.push({date:d, cells, oth, any, miss:cells.filter(c=>!c.rows.length).length});
   }
-  return {days:out, shifts:SH,
+  return {days:out, shifts:SH, othAny:out.some(d=>d.oth.length),
     manual:P.filter(x=>x.src==="manual").length,
     sms:P.filter(x=>x.src==="sms").length,
     fix:P.filter(x=>x.src==="sms-fix").length,
@@ -8749,6 +8755,9 @@ function opmCellBox(date,shift,id){
   showModal(`<h3>${r?"اصلاح ثبت":"ثبت دستی"} — ${tdJs(date)} • شیفت ${esc(shift)}</h3>
    ${r&&r.src==="sms"?`<div class="note" style="color:var(--warn)">این ثبت از پیامک درآمده.
      اصلاحش اینجا ثبت می‌شود و در گزارش «اصلاح‌شده» شمرده می‌شود.</div>`:""}
+   <label>شیفت</label>
+   <select id="ocSh">${(hvShifts().indexOf(String(shift||""))<0?[String(shift||"")]:[]).concat(hvShifts())
+     .map(s=>`<option value="${esc(s)}" ${String(shift||"")===s?"selected":""}>${esc(s||"بدون شیفت")}</option>`).join("")}</select>
    <label>اوپراتور</label>
    <select id="ocOp">${ops.map(c=>`<option value="${c.id}" ${r&&r.contactId===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
    <label>دستگاه</label>
@@ -8769,6 +8778,10 @@ function opmCellBox(date,shift,id){
 const fa0=v=>v==null||v===""?"":String(toEn(String(v)));
 
 async function opmCellSave(date,shift,id){
+  /* شیفت از خود جعبه خوانده می‌شود، نه از خانه‌ای که کلیک شده، تا بشود
+     ثبتِ افتاده در شیفت اشتباه را جابه‌جا کرد. */
+  const shSel=document.getElementById("ocSh");
+  if(shSel) shift=String(shSel.value||"");
   const v=+toEn(gv("ocV"));
   if(!(v>0)){ alert("حجم تولید را بنویس."); return false; }
   const old=id?(S.opprod||[]).find(x=>x.id===id):null;
@@ -8902,23 +8915,29 @@ function opmCal(ym){
   const miss=G.days.reduce((a,d)=>a+d.miss,0);
   const only=LS.get("opmOnlyMiss",false);
   const DAYS=only?G.days.filter(d=>d.miss):G.days;
+  const srcTag=r=>r.src==="manual"?'<span class="tag">دستی</span>'
+    :r.src==="sms-fix"?'<span class="tag">اصلاح‌شده</span>':"";
+  /* ثبت موجود پیش از این هم قابل اصلاح بود ولی هیچ نشانه‌ای نداشت و کسی
+     نمی‌فهمید می‌شود رویش زد؛ حالا قلم و قاب دارد. */
+  const row=r=>w
+    ? `<div class="opmed" data-ocedit="${esc(r.id)}" title="برای اصلاح متراژ یا شیفت بزن"><span class="opmpen">✎</span><b>${fa(r.volume)}</b> <span class="m">${esc(cName(r.contactId)||"؟")}</span>${srcTag(r)}</div>`
+    : `<div><b>${fa(r.volume)}</b> <span class="m">${esc(cName(r.contactId)||"؟")}</span>${srcTag(r)}</div>`;
   const cell=(d,c)=>{
     if(!c.rows.length)
       return `<td style="text-align:center">${w
         ?`<button class="ghost" data-ocadd="${esc(d.date)}|${esc(c.sh)}" style="padding:2px 8px">ثبت</button>`
         :'<span style="color:var(--warn)">—</span>'}</td>`;
-    return `<td>${c.rows.map(r=>`<div${w?` data-ocedit="${esc(r.id)}" style="cursor:pointer"`:""}>
-      <b>${fa(r.volume)}</b> <span class="m">${esc(cName(r.contactId)||"؟")}</span>
-      ${r.src==="manual"?'<span class="tag">دستی</span>':r.src==="sms-fix"?'<span class="tag">اصلاح‌شده</span>':""}
-      </div>`).join("")}</td>`;
+    return `<td>${c.rows.map(row).join("")}${w
+      ?`<button class="linkbtn" data-ocadd="${esc(d.date)}|${esc(c.sh)}" style="margin-top:3px">+ ثبت دیگر</button>`:""}</td>`;
   };
   return `<div class="card"><h3>روزهای ماه</h3>
    ${miss?`<div class="row" style="margin-bottom:8px">
      <button class="chip ${only?"on":""}" id="opmOnly">فقط شیفت‌های بدون ثبت (${fa(miss)})</button></div>`:""}
    ${G.days.length?`<div class="scrollx"><table>
-     <tr><th>تاریخ</th>${G.shifts.map(x=>`<th>شیفت ${esc(x)}</th>`).join("")}</tr>
+     <tr><th>تاریخ</th>${G.shifts.map(x=>`<th>شیفت ${esc(x)}</th>`).join("")}${G.othAny?"<th>بدون شیفت</th>":""}</tr>
      ${DAYS.map(d=>`<tr${d.miss===G.shifts.length?' style="background:var(--surface2)"':""}>
-       <td>${tdJs(d.date)}</td>${d.cells.map(c=>cell(d,c)).join("")}</tr>`).join("")}
+       <td>${tdJs(d.date)}</td>${d.cells.map(c=>cell(d,c)).join("")}${G.othAny
+         ?`<td>${d.oth.length?d.oth.map(row).join(""):'<span class="m">—</span>'}</td>`:""}</tr>`).join("")}
     </table></div>
     ${only&&!DAYS.length?`<div class="note" style="color:var(--ok)">هیچ شیفتی بدون ثبت نمانده.</div>`:""}
     <div class="row" style="flex-wrap:wrap;gap:6px">
@@ -8928,7 +8947,7 @@ function opmCal(ym){
       ${G.other?`<span class="tag">${fa(G.other)} سایر</span>`:""}
       ${miss?`<span class="tag" style="color:var(--warn)">${fa(miss)} شیفت بدون ثبت</span>`:""}
     </div>
-    <div class="note">${w?"روی هر خانه‌ی خالی «ثبت» بزن تا دستی پر شود، و روی ثبت موجود بزن تا اصلاحش کنی. ":""}
+    <div class="note">${w?"روی خانه‌ی خالی «ثبت» بزن تا دستی پر شود، و روی ثبتِ نشان‌دار با ✎ بزن تا متراژ، اوپراتور، دستگاه یا شیفتش را اصلاح کنی یا حذفش کنی. اگر یک شیفت چند ثبت دارد، «+ ثبت دیگر» را بزن. ":""}
      روزهای آینده نیامده‌اند. ثبت‌های دستی و اصلاح‌شده نشان‌دار می‌مانند تا در گزارش معلوم باشد
      چه بخشی از ماه با دست کامل شده.</div>`
     :`<div class="note">برای این ماه روزی نیست.</div>`}
