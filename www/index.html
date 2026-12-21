@@ -387,6 +387,9 @@ details.item>summary{font-size:14px}
   background:var(--accent);color:#fff;font-size:24px;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
 .advice{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--surface2);font-size:13px;line-height:1.9}
 .linkbtn{background:none;border:none;color:var(--brand);font-family:inherit;font-size:13px;padding:0;cursor:pointer;text-decoration:underline}
+.opmed{cursor:pointer;border:1px dashed var(--line);border-radius:7px;padding:2px 5px;margin-bottom:3px}
+.opmed:hover,.opmed:active{background:var(--surface2);border-style:solid;border-color:var(--brand)}
+.opmpen{color:var(--brand);font-size:11px;margin-inline-end:4px}
 .grid3{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:6px;margin-top:4px}.grid3 input,.grid3 select{padding:8px 6px;font-size:13px}
 .attrow{padding:8px 0;border-bottom:1px solid var(--line)}.attrow .t{font-weight:700;font-size:14px}
 .calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.calg i{font-style:normal;font-size:12px;color:var(--muted)}
@@ -1386,7 +1389,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="1.9.8";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.2.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -1805,7 +1808,10 @@ function scoped(fn){
    ============================================================ */
 let rSoonT=null, rSoonWait=false;
 const rTyping=()=>{ const a=document.activeElement;
-  return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest&&a.closest("#main")); };
+  /* صفحه‌ی ورود در #lock است نه #main؛ بدون این، رندرِ پس‌زمینه کادرِ
+     در حال تایپ را نابود می‌کرد و کیبورد پشت سر هم باز و بسته می‌شد. */
+  return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest
+    &&(a.closest("#main")||a.closest("#lock")||a.closest("#modal"))); };
 function renderSoon(){
   if(rSoonT) return;                              /* در همین فریم جمع می‌شود */
   rSoonT=setTimeout(()=>{ rSoonT=null;
@@ -3551,6 +3557,28 @@ async function verifAll(){ let n=0;
 /* ---------- هوش مصنوعی: فقط قطعه‌بندی و تشخیص موضوع؛ اعداد از متن واقعی خوانده می‌شوند ---------- */
 const AI_ON=()=>{ const c=LS.get("cfg",{})||{}; return !!(c.url&&c.token); };
 const AI_KINDS=["greet","fix","ask","fuel"].concat(Object.keys(SMS_T));
+/* پاسخ مدل همیشه JSON تمیز نیست: گاهی در حصار ```json می‌آید، گاهی
+   وسطش قطع می‌شود (سقف توکن)، گاهی ته‌اش توضیح اضافه دارد. قبلاً یک
+   JSON.parse روی کل متن بود و با کوچک‌ترین ایراد هر ۱۵ پیام از بین می‌رفت.
+   حالا هر شیء کاملِ سطح بالا جدا خوانده می‌شود، پس پاسخ ناقص هم
+   هر چه سالم دارد را می‌دهد. */
+function aiArr(txt){
+  let s=String(txt||"").replace(/```+\s*json/gi,"").replace(/```+/g,"");
+  const a=s.indexOf("["); if(a<0) return [];
+  const b=s.lastIndexOf("]");
+  if(b>a){ try{ const v=JSON.parse(s.slice(a,b+1)); if(Array.isArray(v)&&v.length) return v; }catch(e){} }
+  const out=[]; let d=0, st=-1, q=false, esc=false;
+  for(let i=a;i<s.length;i++){
+    const c=s[i];
+    if(q){ if(esc) esc=false; else if(c==="\\") esc=true; else if(c==='"') q=false; continue; }
+    if(c==='"'){ q=true; continue; }
+    if(c==="{"){ if(!d) st=i; d++; }
+    else if(c==="}"){ if(d) d--; if(!d&&st>=0){
+      try{ out.push(JSON.parse(s.slice(st,i+1))); }catch(e){} st=-1; } }
+  }
+  return out;
+}
+
 async function aiExtract(manual){
   if(!AI_ON()){ if(manual) alert("اول در تب تنظیمات آدرس سرور دستیار و رمز اپ را وارد کن."); return 0; }
   const bad=[...new Set(S.smsSeg.filter(s=>s.state==="queued"&&!s.ai&&s.kind==="rep").map(s=>s.smsId))];
@@ -3563,10 +3591,15 @@ async function aiExtract(manual){
 ${aiHints(L)}قاعده‌ها: متن هر قطعه باید عیناً بخشی از پیام اصلی باشد و حق نداری کلمه‌ای اضافه یا کم کنی. هیچ عدد تازه‌ای نساز. اگر شک داری conf را زیر ۰٫۶ بگذار و نوع را report بنویس. «از خط خارج» یعنی fault و «اومد تو خط» یعنی ready.
 پیام‌ها: ${JSON.stringify(L.map(x=>({id:x.id,role:(S.contacts.find(c=>c.id===x.contactId)||{}).role||"",text:x.body})))}`;
   const t0=Date.now(); let arr=null, txt="";
-  try{ txt=await callClaude(prompt); const a=txt.indexOf("["), b=txt.lastIndexOf("]"); arr=JSON.parse(txt.slice(a,b+1));
+  try{ txt=await callClaude(prompt,12000); arr=aiArr(txt);
+    if(!arr.length) throw new Error("پاسخ دستیار خوانده نشد. متن خامش در تنظیمات، سابقه‌ی دستیار هست.");
     await save("aiLog",{id:uid(),at:Date.now(),kind:"extract",n:L.length,ms:Date.now()-t0,ok:true,raw:String(txt).slice(0,3000)});
   }catch(e){ await save("aiLog",{id:uid(),at:Date.now(),kind:"extract",n:L.length,ms:Date.now()-t0,ok:false,err:String(e.message||e),raw:String(txt).slice(0,1500)});
     if(manual) alert("تحلیل دستیار ناموفق بود: "+(e.message||e)); return 0; }
+  /* پاسخ ناقص: هر چه خوانده شد پردازش می‌شود و بقیه در صف می‌ماند. */
+  if(manual&&arr.length<L.length)
+    alert("پاسخ دستیار ناقص بود: "+fa(arr.length)+" پیام از "+fa(L.length)+" خوانده شد. "
+      +"بقیه در صف ماندند؛ دوباره بزن.");
   let n=0;
   for(const r of (Array.isArray(arr)?arr:[])){ const x=S.sms.find(y=>y.id===r.id); if(!x) continue;
     for(const old of S.smsSeg.filter(s=>s.smsId===x.id&&s.state!=="done")) await del("smsSeg",old.id);
@@ -5393,6 +5426,13 @@ const LOGO_MARK='data:image/webp;base64,UklGRjSRAABXRUJQVlA4TCiRAAAv/wFsEFXxX7bt
 const LOGO64='data:image/png;base64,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';
 function showLock(force){
   const el=document.getElementById("lock"); if(!el) return;
+  /* render() هر بار این را صدا می‌زند. اگر همان جعبه با همان کاربر روی صفحه
+     باشد، innerHTML دوباره ساخته نمی‌شود — وگرنه کادرِ در حال تایپ از بین
+     می‌رود، کیبورد بسته می‌شود، و تایمرِ focus دوباره بازش می‌کند: همان
+     لرزشی که کاربر گزارش کرد. */
+  const lkey=(uOn()?"u":"p")+"|"+(typeof lockUser!=="undefined"?(lockUser||""):"");
+  if(!force&&!el.hidden&&el.dataset.lk===lkey&&el.querySelector("input")) return;
+  el.dataset.lk=lkey;
   if(!uOn()){                                   /* سازگاری با رمز قدیمی اپ */
     if(!LS.get("pin","")) return;
     el.hidden=false;
@@ -5400,13 +5440,13 @@ function showLock(force){
       <div class="title" style="text-align:center">رمز اپ را وارد کن</div>
       <input id="pinIn" type="password" inputmode="numeric" maxlength="8" dir="ltr" style="text-align:center;margin-top:12px;font-size:20px;letter-spacing:6px">
       <button class="primary" id="unlock" style="width:100%;margin-top:10px">ورود</button><div class="note" id="pinMsg" style="text-align:center;margin-top:6px"></div>${syncPreBox()}</div>`;
-    setTimeout(()=>{const i=document.getElementById("pinIn");if(i)i.focus()},80); return; }
+    setTimeout(()=>{const i=document.getElementById("pinIn");if(i&&document.activeElement!==i&&!rTyping())i.focus()},80); return; }
   if(ME&&!force) return;
   el.hidden=false;
   el.innerHTML=`<div class="lockbox"><img class="logo" alt="" style="display:block;margin:0 auto 10px;width:72px;height:auto" src="${LOGO_MARK}">
     ${lockForm()}
     <div class="note" style="margin-top:8px;text-align:center">در کادر دوم می‌توانی رمز یا <b>توکن</b> خودت را بزنی.</div></div>`;
-  setTimeout(()=>{const i=document.getElementById("usIn");if(i)i.focus()},80); }
+  setTimeout(()=>{const i=document.getElementById("usIn");if(i&&document.activeElement!==i&&!rTyping())i.focus()},80); }
 function lockHide(){ const el=document.getElementById("lock"); if(el){ el.hidden=true; el.innerHTML=""; } }
 function pinMsg(t){ const m=document.getElementById("pinMsg"); if(m) m.textContent=t; }
 
@@ -8257,6 +8297,11 @@ function opmData(ym){
   const fl=(S.faults||[]).filter(x=>inR(x.date,f,t));
   const st=(S.stops||[]).filter(x=>inR(x.date,f,t));
   const MS=(S.sms||[]).filter(x=>inR(x.date,f,t));
+  const ATT=(S.att||[]).filter(x=>inR(x.date,f,t));
+  const SEG={};
+  (S.smsSeg||[]).forEach(g=>{ (SEG[g.smsId]=SEG[g.smsId]||[]).push(g); });
+  const smsMade=x=>(x.made||[]).length>0||(SEG[x.id]||[]).some(g=>(g.made||[]).length>0);
+  const smsPend=x=>x.status==="new"||(SEG[x.id]||[]).some(g=>g.state==="queued");
 
   const ids=new Set();
   opmOps().forEach(c=>ids.add(c.id));
@@ -8266,13 +8311,19 @@ function opmData(ym){
   const rows=[...ids].map(id=>{
     const mine=R.filter(x=>x.contactId===id);
     const msg=MS.filter(x=>x.contactId===id);
-    const made=msg.filter(x=>x.status==="done"&&(x.made||[]).length>0);
-    const queued=msg.filter(x=>x.status==="new");
-    const empty=msg.filter(x=>x.status==="done"&&!(x.made||[]).length);
+    /* پیامی که به قطعه شکسته شده، رکوردهایش به قطعه می‌چسبد نه به خودش.
+       پس «تبدیل شد» یعنی یا خودش رکورد دارد یا یکی از قطعه‌هایش. بدون این،
+       هر پیام قطعه‌شده «تبدیل‌نشده» شمرده می‌شد، که غلط بود. */
+    const made=msg.filter(smsMade);
+    const queued=msg.filter(smsPend);
+    const empty=msg.filter(x=>x.status==="done"&&!smsMade(x)&&!smsPend(x));
     const off=msg.filter(x=>x.status==="archived"||x.status==="removed");
     return {
       id, name:cName(id)||"نامشخص",
-      shifts: mine.length,
+      /* یک پیامک برای هر بچینگ یک رکورد می‌سازد، پس شمار رکورد با شمار
+         شیفت یکی نیست. شیفت = ترکیب یکتای تاریخ و شیفت. */
+      shifts: new Set(mine.map(x=>x.date+"|"+String(x.shift||""))).size,
+      recs: mine.length,
       days: new Set(mine.map(x=>x.date)).size,
       vol: +sumBy(mine,x=>+x.volume||0).toFixed(1),
       tons: +sumBy(mine,x=>+x.tons||(+x.volume||0)*M3_TON).toFixed(1),
@@ -8281,6 +8332,11 @@ function opmData(ym){
       iss: iss.filter(x=>x.by===id).length,
       fault: fl.filter(x=>x.by===id).length,
       stopMin: Math.round(sumBy(st.filter(x=>x.by===id),x=>+x.min||0)),
+      /* حضور و غیاب از همان رکوردهای att می‌آید؛ اگر فایل حضور وارد نشده
+         باشد صفر می‌ماند و در گزارش «ثبت نشده» نوشته می‌شود، نه صفرِ گمراه‌کننده. */
+      absent: ATT.filter(x=>x.contactId===id&&x.status&&x.status!=="حاضر").length,
+      attRows: ATT.filter(x=>x.contactId===id).length,
+      avgShift: mine.length?+(sumBy(mine,x=>+x.volume||0)/mine.length).toFixed(1):null,
       msg: msg.length, made: made.length, queued: queued.length,
       empty: empty.length, off: off.length,
       cover: msg.length?Math.round(made.length/msg.length*100):null,
@@ -8293,75 +8349,15 @@ function opmData(ym){
   /* هیچ رکوردی در کل ماه نبود؟ آن‌وقت جدول عدد نمی‌دهد، «داده ناکافی» می‌دهد. */
   const has=!!(R.length||reps.length||iss.length||MS.length);
   return {ym,f,t,rows,has,
-    tot:{vol:+sumBy(R,x=>+x.volume||0).toFixed(1),shifts:R.length,
+    tot:{vol:+sumBy(R,x=>+x.volume||0).toFixed(1),
+         shifts:new Set(R.map(x=>x.date+"|"+String(x.shift||""))).size,recs:R.length,
          days:new Set(R.map(x=>x.date)).size,rep:reps.length,iss:iss.length,
-         msg:MS.length,made:MS.filter(x=>x.status==="done"&&(x.made||[]).length>0).length},
+         msg:MS.length,made:MS.filter(smsMade).length},
     noOp:{n:noOp.length,vol:+sumBy(noOp,x=>+x.volume||0).toFixed(1)},
+    attAny:ATT.length>0,
     evals:(S.opeval||[]).filter(x=>x.ym===ym)};
 }
 
-/* خوانشِ ماه: پیام‌های هر اوپراتور تکه‌تکه به مدل داده می‌شود (یک پیام هم
-   ممکن است بلند باشد، و یک ماه چند صد پیام). هر اوپراتور یک ارزیابی می‌گیرد.
-   عددها در پرسش به مدل داده می‌شوند تا دوباره نشمارد؛ ساختنِ عدد تازه ممنوع است. */
-const OPM_CHUNK=25;
-async function opmRun(ym){
-  const D=opmData(ym), box=document.getElementById("opmProg");
-  const say=t=>{ if(box) box.textContent=t; };
-  const ops=D.rows.filter(r=>r.msg>0);
-  if(!ops.length){ alert("برای این ماه پیامی از اوپراتورها نیست."); return; }
-  let done=0, fail=0;
-  for(const r of ops){
-    const parts=[];
-    for(let i=0;i<r.texts.length;i+=OPM_CHUNK) parts.push(r.texts.slice(i,i+OPM_CHUNK));
-    const notes=[];
-    for(let k=0;k<parts.length;k++){
-      say(`${r.name} — تکه‌ی ${fa(k+1)} از ${fa(parts.length)} (${fa(done)} از ${fa(ops.length)} اوپراتور تمام شد)`);
-      const pr=`پیام‌های زیر را یک «${r.name}»، اوپراتور بچینگ یک کارخانه بتن آماده، در ماه ${ymLabel(ym)} فرستاده است.
-عددهای سنجیده‌شده از روی رکوردها (اینها را دوباره نشمار و تغییر نده):
-تولید ${r.vol} مترمکعب در ${r.shifts} شیفت و ${r.days} روز؛ ${r.rep} تعمیر؛ ${r.iss} عیب اعلامی؛ ${r.fault} خرابی اعلامی؛ ${r.stopMin} دقیقه توقف.
-از ${r.msg} پیام این ماه، ${r.made} پیام به رکورد تبدیل شده و ${r.queued} هنوز خوانده نشده.
-
-کار تو این است:
-۱. بگو این پیام‌ها چه چیزی درباره‌ی کارِ او نشان می‌دهند که در عددهای بالا نیست.
-۲. کارهای فنی‌ای را که انجام داده ولی رکوردی از آن ساخته نشده، فهرست کن و تاریخ هر کدام را از خودِ پیام بیاور.
-۳. مشکلات تکرارشونده‌ای را که گزارش کرده نام ببر.
-۴. کیفیت گزارش‌دهی‌اش را بگو: کامل می‌نویسد یا کوتاه و ناقص.
-
-قاعده‌ها: هیچ عدد تازه‌ای نساز و هیچ عددی را تخمین نزن؛ اگر چیزی در پیام‌ها نیست بنویس «در پیام‌ها نبود».
-درباره‌ی شخصیت یا نیت او قضاوت نکن، فقط درباره‌ی کار. فارسی بنویس، کوتاه و بدون تعارف.
-فقط متن ارزیابی را برگردان، بدون عنوان و بدون جدول.
-
-پیام‌ها:
-${parts[k].map(x=>`[${x.d} ${x.tm}] ${x.b}`).join("\n")}`;
-      try{ const txt=await callClaude(pr);
-        notes.push(String(txt||"").trim());
-        await save("aiLog",{id:uid(),at:Date.now(),kind:"opmon",n:parts[k].length,ok:true,
-          raw:String(txt).slice(0,3000)});
-      }catch(e){ fail++;
-        await save("aiLog",{id:uid(),at:Date.now(),kind:"opmon",n:parts[k].length,ok:false,
-          err:String(e.message||e),raw:""});
-        say(`${r.name}: ${e.message||e}`);
-      }
-    }
-    if(notes.length){
-      const old=(S.opeval||[]).find(x=>x.ym===ym&&x.contactId===r.id);
-      const rec={id:old?old.id:uid(),ym,contactId:r.id,at:Date.now(),n:r.texts.length,
-        text:notes.join("\n\n"),by:meId()||"",byName:(ME&&ME.name)||""};
-      await save("opeval",rec);
-      done++;
-    }
-  }
-  say(fail?`${fa(done)} اوپراتور ارزیابی شد، ${fa(fail)} درخواست ناموفق بود.`
-          :`${fa(done)} اوپراتور ارزیابی شد.`);
-  render();
-}
-async function opmClear(ym){
-  const L=(S.opeval||[]).filter(x=>x.ym===ym);
-  if(!L.length) return;
-  if(!confirm(`${fa(L.length)} ارزیابی این ماه پاک شود؟`)) return;
-  for(const x of L) await del("opeval",x.id);
-  render();
-}
 
 /* ===================== تحویل و تحول شیفت (بند ۶ سند) =====================
    قاعده‌ی سند: «موارد باز تا زمان تعیین تکلیف نهایی در داشبورد باقی بمانند.»
@@ -8696,69 +8692,282 @@ function vHand(){
   </div>`;
 }
 
+/* ========== گزارش رسمی عملکرد اوپراتورها، برای ارائه به مدیریت ==========
+   هیچ قضاوتی دربارهٔ آدم‌ها در این گزارش نیست. فقط عدد، و هر عدد با منبعش.
+   «نکته‌ها» هم تحلیل نیستند؛ واقعیت‌هایی‌اند که از همین عددها درمی‌آیند و
+   فرمولشان نوشته شده، مثل «۴ شیفت بدون گزارش» — نه «بی‌انضباط است». */
+function opmFacts(D){
+  const F=[];
+  const R=D.rows.filter(r=>r.shifts||r.msg);
+  if(!R.length) return F;
+  const tot=sumBy(R,r=>r.vol);
+  for(const r of R){
+    /* فقط پیام‌های معطل گفته می‌شوند. پیامی که خوانده شد و رکوردی نداشت
+       (سلام، درخواست حقوق، پرسش شخصی) درست است و کار معوقه نیست. */
+    if(r.msg>=3&&r.queued>0)
+      F.push(`${r.name}: ${fa(r.queued)} پیام از ${fa(r.msg)} پیام این ماه هنوز خوانده نشده.`);
+    /* مقایسه‌ی شمار شیفت با شمار پیام برداشته شد: یک پیام می‌تواند چند
+       بچینگ و کل یک شیفت را پوشش بدهد، پس کم‌بودن پیام از شیفت به معنای
+       «شیفت بدون گزارش» نیست. شیفتِ واقعاً بی‌ثبت در تقویم ماه دیده می‌شود. */
+    if(D.attAny&&r.absent)
+      F.push(`${r.name}: ${fa(r.absent)} روز غیرحاضر در فایل حضور و غیاب.`);
+  }
+  if(D.noOp.n)
+    F.push(`${fa(D.noOp.n)} ثبت تولید به مقدار ${fa(D.noOp.vol)} مترمکعب اوپراتور مشخصی ندارد و در سهم هیچ‌کس نیامده.`);
+  if(tot>0){
+    const top=R.slice().sort((a,b)=>b.vol-a.vol)[0];
+    if(top&&top.vol>0) F.push(`بیشترین تولید: ${top.name} با ${fa(top.vol)} مترمکعب (${fa(Math.round(100*top.vol/tot))}٪ کل).`);
+  }
+  return F;
+}
+
+/* تقویم ماه: هر روز × هر شیفت. سلول پر یعنی ثبت هست، خالی یعنی آن شیفت
+   گزارشی نداده. روزهای آینده خالی نشان داده نمی‌شوند، چون هنوز نرسیده‌اند
+   و «جا افتاده» شمردنشان غلط است. */
+function opmDays(ym){
+  const {f,t}=bfRange(ym), SH=hvShifts(), today=todayISO();
+  const P=(S.opprod||[]).filter(x=>inR(x.date,f,t));
+  const out=[];
+  for(let d=f; d<=t; d=addDays(d,1)){
+    if(d>today) break;
+    const cells=SH.map(sh=>{
+      const rs=P.filter(x=>x.date===d&&String(x.shift||"")===sh);
+      return {sh, rows:rs};
+    });
+    /* ثبتی که شیفتش خالی یا ناشناس است در هیچ ستونی نمی‌افتاد و نامرئی می‌ماند؛
+       حالا ستون «بدون شیفت» دارد تا بشود شیفتش را درست کرد. */
+    const oth=P.filter(x=>x.date===d&&SH.indexOf(String(x.shift||""))<0);
+    const any=cells.some(c=>c.rows.length)||!!oth.length;
+    out.push({date:d, cells, oth, any, miss:cells.filter(c=>!c.rows.length).length});
+  }
+  return {days:out, shifts:SH, othAny:out.some(d=>d.oth.length),
+    manual:P.filter(x=>x.src==="manual").length,
+    sms:P.filter(x=>x.src==="sms").length,
+    fix:P.filter(x=>x.src==="sms-fix").length,
+    other:P.filter(x=>!["manual","sms","sms-fix"].includes(String(x.src||""))).length};
+}
+
+function opmCellBox(date,shift,id){
+  const r=id?(S.opprod||[]).find(x=>x.id===id):null;
+  const ops=opmOps();
+  const mach=(S.machines||[]).filter(m=>m.active!==false&&/بچینگ/.test(String(m.type||"")+String(m.name||"")));
+  const M=mach.length?mach:(S.machines||[]).filter(m=>m.active!==false);
+  showModal(`<h3>${r?"اصلاح ثبت":"ثبت دستی"} — ${tdJs(date)} • شیفت ${esc(shift)}</h3>
+   ${r&&r.src==="sms"?`<div class="note" style="color:var(--warn)">این ثبت از پیامک درآمده.
+     اصلاحش اینجا ثبت می‌شود و در گزارش «اصلاح‌شده» شمرده می‌شود.</div>`:""}
+   <label>شیفت</label>
+   <select id="ocSh">${(hvShifts().indexOf(String(shift||""))<0?[String(shift||"")]:[]).concat(hvShifts())
+     .map(s=>`<option value="${esc(s)}" ${String(shift||"")===s?"selected":""}>${esc(s||"بدون شیفت")}</option>`).join("")}</select>
+   <label>اوپراتور</label>
+   <select id="ocOp">${ops.map(c=>`<option value="${c.id}" ${r&&r.contactId===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
+   <label>دستگاه</label>
+   <select id="ocM">${M.map(m=>`<option value="${m.id}" ${r&&r.machineId===m.id?"selected":""}>${esc(m.name||m.code||"")}</option>`).join("")}</select>
+   <label>حجم تولید (مترمکعب)</label>
+   <input id="ocV" inputmode="decimal" dir="ltr" value="${r?fa0(r.volume):""}">
+   <label>تن (اختیاری — خالی بگذار تا از حجم حساب شود)</label>
+   <input id="ocT" inputmode="decimal" dir="ltr" value="${r&&+r.tons?fa0(r.tons):""}">
+   <label>تعداد بارگیری (اختیاری)</label>
+   <input id="ocL" inputmode="numeric" dir="ltr" value="${r&&+r.loads?fa0(r.loads):""}">
+   <label>توضیح</label>
+   <input id="ocN" value="${r?esc(r.note||""):""}">
+   <div class="row" style="margin-top:10px">
+     <button class="primary" id="ocSave" data-d="${esc(date)}" data-sh="${esc(shift)}" data-id="${esc(id||"")}">ثبت</button>
+     ${r?`<button id="ocDel" data-id="${esc(r.id)}">حذف</button>`:""}
+     <button data-x="1">انصراف</button></div>`);
+}
+const fa0=v=>v==null||v===""?"":String(toEn(String(v)));
+
+async function opmCellSave(date,shift,id){
+  /* شیفت از خود جعبه خوانده می‌شود، نه از خانه‌ای که کلیک شده، تا بشود
+     ثبتِ افتاده در شیفت اشتباه را جابه‌جا کرد. */
+  const shSel=document.getElementById("ocSh");
+  if(shSel) shift=String(shSel.value||"");
+  const v=+toEn(gv("ocV"));
+  if(!(v>0)){ alert("حجم تولید را بنویس."); return false; }
+  const old=id?(S.opprod||[]).find(x=>x.id===id):null;
+  const tn=toEn(gv("ocT")), ld=toEn(gv("ocL"));
+  const rec={ id:id||("mn_"+uid()), date, shift,
+    contactId:gv("ocOp"), machineId:gv("ocM"),
+    volume:v, tons:tn===""?+(v*M3_TON).toFixed(1):(+tn||0),
+    loads:ld===""?(old?+old.loads||0:0):(+ld||0),
+    grade:old?old.grade||"":"", note:gv("ocN"),
+    /* ثبتی که از پیامک آمده و دست‌کاری شده، دیگر «پیامکی خام» نیست. */
+    src:old?(old.src==="sms"?"sms-fix":old.src||"manual"):"manual",
+    by:meId()||"", byName:(ME&&ME.name)||"", at:Date.now(),
+    hist:(old&&old.hist||[]).concat(old?[{at:Date.now(),by:meId()||"",v:+old.volume||0}]:[]) };
+  await save("opprod",rec);
+  try{ await syncProdDay(date); }catch(e){}
+  return true;
+}
+
+function opmBody(D,ym){
+  const na='<span class="m">ثبت نشده</span>';
+  const R=D.rows.filter(r=>r.shifts||r.msg||r.rep||r.iss);
+  const F=opmFacts(D);
+  /* مغایرت ماه: تفاوت تولیدِ ثبت‌شده‌ی کل کارخانه با جمع ثبت‌های اوپراتورها.
+     عمداً بین اوپراتورها تقسیم نمی‌شود — نمی‌دانیم مال کیست و حدس زدنش
+     یعنی گذاشتن عددی اشتباه جلوی مدیر دربارهٔ یک آدم مشخص. */
+  let GAP=null;
+  try{ const B=bfData(ym); if(B&&+B.gap>0.5) GAP=+B.gap; }catch(e){}
+  /* مدیر باید بداند چه بخشی از این عددها از پیامک آمده و چه بخشی با دست
+     کامل شده. بدون این، گزارش کامل‌تر از آنچه هست به نظر می‌رسد. */
+  let SRC=null;
+  try{ const G=opmDays(ym);
+    const miss=G.days.reduce((x,d)=>x+d.miss,0);
+    if(G.sms+G.manual+G.other>0) SRC={sms:G.sms,manual:G.manual,fix:
+      (S.opprod||[]).filter(x=>inR(x.date,D.f,D.t)&&x.src==="sms-fix").length,
+      other:G.other,miss};
+  }catch(e){}
+  const tons=sumBy(R,r=>r.tons);
+  return `
+  <div class="card"><h3>خلاصه</h3>
+   <div class="kpis">
+     <div class="kpi"><div class="n">${fa(R.length)}</div><div class="l">اوپراتور</div></div>
+     <div class="kpi"><div class="n">${fa(D.tot.vol)}</div><div class="l">تولید (م³)</div></div>
+     <div class="kpi"><div class="n">${fa(+tons.toFixed(1))}</div><div class="l">تن</div></div>
+     <div class="kpi"><div class="n">${fa(D.tot.shifts)}</div><div class="l">شیفت</div></div>
+     <div class="kpi"><div class="n">${fa(D.tot.rep)}</div><div class="l">تعمیر</div></div>
+     <div class="kpi"><div class="n">${fa(D.tot.iss)}</div><div class="l">عیب اعلامی</div></div>
+     ${GAP!=null?`<div class="kpi"><div class="n">${fa(GAP)}</div><div class="l">مغایرت (م³)</div></div>`:""}
+   </div>
+   <div class="note">بازه: ${tdJs(D.f)} تا ${tdJs(D.t)}</div></div>
+
+  <div class="card"><h3>عملکرد به تفکیک اوپراتور</h3>
+   ${R.length?`<div class="scrollx"><table>
+     <tr><th>اوپراتور</th><th>روز کاری</th><th>شیفت</th><th>تولید (م³)</th><th>تن</th>
+         <th>میانگین هر شیفت</th><th>تعمیر</th><th>عیب اعلامی</th>
+         ${D.attAny?"<th>غیرحاضر</th>":""}<th>گزارش‌دهی</th></tr>
+     ${R.map(r=>`<tr>
+       <td>${esc(r.name)}</td><td>${fa(r.days)}</td><td>${fa(r.shifts)}</td>
+       <td>${fa(r.vol)}</td><td>${fa(r.tons)}</td>
+       <td>${r.avgShift==null?na:fa(r.avgShift)}</td>
+       <td>${fa(r.rep)}</td><td>${fa(r.iss)}</td>
+       ${D.attAny?`<td>${fa(r.absent)}</td>`:""}
+       <td>${r.msg?`${fa(r.made)} از ${fa(r.msg)}${r.queued?` <span style="color:var(--warn)">(${fa(r.queued)} معطل)</span>`:""}`:na}</td></tr>`).join("")}
+     <tr style="font-weight:700"><td>جمع</td><td></td><td>${fa(D.tot.shifts)}</td>
+       <td>${fa(D.tot.vol)}</td><td>${fa(+tons.toFixed(1))}</td><td></td>
+       <td>${fa(D.tot.rep)}</td><td>${fa(D.tot.iss)}</td>
+       ${D.attAny?"<td></td>":""}<td>${fa(D.tot.made)} از ${fa(D.tot.msg)}</td></tr>
+    </table></div>`:`<div class="empty">برای این بازه رکوردی از اوپراتورها نیست — داده ناکافی.</div>`}
+   <div class="note">«روز کاری» شمار روزهای یکتا با ثبت تولید.
+    «شیفت» شمار شیفت‌های یکتا — یک پیامک که چند بچینگ را گزارش می‌کند یک شیفت است، نه چند تا.
+    «تن» جمع تنِ ثبت‌شده، و هرجا نبوده از مترمکعب ضرب در ${fa(M3_TON)}.
+    «تعمیر» و «عیب اعلامی» شمار رکوردهای گزارش کار اوپراتور.
+    «گزارش‌دهی» یعنی از پیام‌های فرستاده‌شده چند تا به رکورد تبدیل شده؛
+    «معطل» یعنی هنوز خوانده نشده. پیامی که خوانده شد ولی رکوردی نداشت
+    (سلام، درخواست حقوق، پرسش شخصی) نه معطل است و نه ایرادی دارد.</div>
+   ${D.attAny?"":`<div class="note">فایل حضور و غیاب این ماه وارد نشده، پس ستون غیرحاضر نیامده.</div>`}
+  </div>
+
+  ${SRC?`<div class="card"><h3>کامل بودن داده</h3>
+    <div class="scrollx"><table>
+      <tr><th>از پیامک</th><th>اصلاح‌شده</th><th>ثبت دستی</th>${SRC.other?"<th>سایر</th>":""}<th>شیفت بدون ثبت</th></tr>
+      <tr><td>${fa(SRC.sms)}</td><td>${fa(SRC.fix)}</td><td>${fa(SRC.manual)}</td>
+        ${SRC.other?`<td>${fa(SRC.other)}</td>`:""}
+        <td${SRC.miss?' style="color:var(--warn)"':""}>${fa(SRC.miss)}</td></tr>
+    </table></div>
+    <div class="note">«اصلاح‌شده» یعنی از پیامک آمده ولی بعداً دستی درست شده.
+     «شیفت بدون ثبت» یعنی برای آن شیفت نه پیامکی آمده و نه کسی دستی وارد کرده،
+     پس تولید آن شیفت در هیچ عددی نیست.</div></div>`:""}
+
+  ${GAP!=null?`<div class="card"><h3>مغایرت ماه</h3>
+    <div class="note">${fa(GAP)} مترمکعب از تولید ثبت‌شده‌ی کارخانه در جمع ثبت‌های
+     اوپراتورها نیامده. این عدد بین اوپراتورها تقسیم نشده، چون معلوم نیست سهم چه کسی است.
+     برای ریشه‌یابی، زیرگزارش «گزارش جامع بچینگ» را ببین.</div></div>`:""}
+
+  ${F.length?`<div class="card"><h3>نکته‌ها</h3>
+    ${F.map(x=>`<div class="item"><div class="t">${esc(x)}</div></div>`).join("")}
+    <div class="note">این موارد از همین عددهای بالا درمی‌آیند، نه از تحلیل متن پیام‌ها.</div>
+   </div>`:""}
+
+  <div class="card"><h3>منبع داده‌ها</h3>
+   <div class="note">تولید و شیفت از گزارش‌های تولید روزانه؛ تعمیر و عیب از گزارش کار اوپراتور؛
+    شمار پیام از پیامک‌های دریافتی؛ غیبت از فایل حضور و غیاب.
+    عددی که در این منابع نباشد در گزارش نیامده و جایش «ثبت نشده» نوشته شده.</div>
+  </div>`;
+}
+
+async function opmShare(){
+  const ym=bfYM(), D=opmData(ym);
+  const html=`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>گزارش عملکرد اوپراتورها — ${ymLabel(ym)}</title>
+<style>:root{--surface:#fff;--surface2:#eef2f6;--line:#d9e0e8;--text:#17202b;--muted:#5d6b7c}
+*{box-sizing:border-box}body{margin:0;padding:14px;background:#f4f6f9;color:var(--text);font-family:Vazirmatn,Tahoma,sans-serif;font-size:13px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;break-inside:avoid}
+.card h3{margin:0 0 8px;font-size:15px}.note,.m{color:var(--muted);font-size:12px;margin:4px 0}.empty{color:var(--muted);font-size:12px}
+.kpis{display:flex;flex-wrap:wrap;gap:8px}.kpi{background:var(--surface2);border-radius:10px;padding:8px 10px;min-width:110px}
+.kpi .n{font-size:17px;font-weight:700}.kpi .l{font-size:11px;color:var(--muted)}
+.item{border-top:1px solid var(--line);padding:6px 0}.item .t{font-weight:600}
+.scrollx{overflow-x:auto}table{width:100%;border-collapse:collapse;margin:6px 0;font-size:12px}
+th,td{border:1px solid var(--line);padding:5px 6px;text-align:right}th{background:var(--surface2)}
+@media print{body{background:#fff}}</style></head><body>
+<h2 style="margin:0 0 4px">گزارش عملکرد اوپراتورهای بچینگ</h2>
+<div class="m" style="margin:0 0 10px">کارخانه بتن آماده سبحان • ${ymLabel(ym)}</div>
+${opmBody(D,ym)}</body></html>`;
+  await saveShare(`گزارش-عملکرد-اوپراتور-${toEn(ym).replace(/\//g,"-")}.html`,
+    new TextEncoder().encode(html),"text/html");
+}
+
+/* تقویم پر کردنی. فقط برای کسی که اجازه‌ی نوشتن دارد؛ مدیر آن را
+   خواندنی می‌بیند تا بداند کدام شیفت‌ها بی‌گزارش مانده‌اند. */
+function opmCal(ym){
+  const G=opmDays(ym), w=can("w");
+  const miss=G.days.reduce((a,d)=>a+d.miss,0);
+  const only=LS.get("opmOnlyMiss",false);
+  const DAYS=only?G.days.filter(d=>d.miss):G.days;
+  const srcTag=r=>r.src==="manual"?'<span class="tag">دستی</span>'
+    :r.src==="sms-fix"?'<span class="tag">اصلاح‌شده</span>':"";
+  /* ثبت موجود پیش از این هم قابل اصلاح بود ولی هیچ نشانه‌ای نداشت و کسی
+     نمی‌فهمید می‌شود رویش زد؛ حالا قلم و قاب دارد. */
+  const row=r=>w
+    ? `<div class="opmed" data-ocedit="${esc(r.id)}" title="برای اصلاح متراژ یا شیفت بزن"><span class="opmpen">✎</span><b>${fa(r.volume)}</b> <span class="m">${esc(cName(r.contactId)||"؟")}</span>${srcTag(r)}</div>`
+    : `<div><b>${fa(r.volume)}</b> <span class="m">${esc(cName(r.contactId)||"؟")}</span>${srcTag(r)}</div>`;
+  const cell=(d,c)=>{
+    if(!c.rows.length)
+      return `<td style="text-align:center">${w
+        ?`<button class="ghost" data-ocadd="${esc(d.date)}|${esc(c.sh)}" style="padding:2px 8px">ثبت</button>`
+        :'<span style="color:var(--warn)">—</span>'}</td>`;
+    return `<td>${c.rows.map(row).join("")}${w
+      ?`<button class="linkbtn" data-ocadd="${esc(d.date)}|${esc(c.sh)}" style="margin-top:3px">+ ثبت دیگر</button>`:""}</td>`;
+  };
+  return `<div class="card"><h3>روزهای ماه</h3>
+   ${miss?`<div class="row" style="margin-bottom:8px">
+     <button class="chip ${only?"on":""}" id="opmOnly">فقط شیفت‌های بدون ثبت (${fa(miss)})</button></div>`:""}
+   ${G.days.length?`<div class="scrollx"><table>
+     <tr><th>تاریخ</th>${G.shifts.map(x=>`<th>شیفت ${esc(x)}</th>`).join("")}${G.othAny?"<th>بدون شیفت</th>":""}</tr>
+     ${DAYS.map(d=>`<tr${d.miss===G.shifts.length?' style="background:var(--surface2)"':""}>
+       <td>${tdJs(d.date)}</td>${d.cells.map(c=>cell(d,c)).join("")}${G.othAny
+         ?`<td>${d.oth.length?d.oth.map(row).join(""):'<span class="m">—</span>'}</td>`:""}</tr>`).join("")}
+    </table></div>
+    ${only&&!DAYS.length?`<div class="note" style="color:var(--ok)">هیچ شیفتی بدون ثبت نمانده.</div>`:""}
+    <div class="row" style="flex-wrap:wrap;gap:6px">
+      <span class="tag">${fa(G.sms)} از پیامک</span>
+      ${G.fix?`<span class="tag">${fa(G.fix)} اصلاح‌شده</span>`:""}
+      <span class="tag">${fa(G.manual)} دستی</span>
+      ${G.other?`<span class="tag">${fa(G.other)} سایر</span>`:""}
+      ${miss?`<span class="tag" style="color:var(--warn)">${fa(miss)} شیفت بدون ثبت</span>`:""}
+    </div>
+    <div class="note">${w?"روی خانه‌ی خالی «ثبت» بزن تا دستی پر شود، و روی ثبتِ نشان‌دار با ✎ بزن تا متراژ، اوپراتور، دستگاه یا شیفتش را اصلاح کنی یا حذفش کنی. اگر یک شیفت چند ثبت دارد، «+ ثبت دیگر» را بزن. ":""}
+     روزهای آینده نیامده‌اند. ثبت‌های دستی و اصلاح‌شده نشان‌دار می‌مانند تا در گزارش معلوم باشد
+     چه بخشی از ماه با دست کامل شده.</div>`
+    :`<div class="note">برای این ماه روزی نیست.</div>`}
+  </div>`;
+}
+
 function vOpMon(){
   const ym=bfYM(), D=opmData(ym);
-  const cv=r=>r.cover==null?'<span class="m">—</span>'
-    :`<span style="color:${r.cover>=80?"var(--ok)":r.cover>=50?"var(--warn)":"var(--bad)"}">${fa(r.cover)}٪</span>`;
-  const ev=id=>(D.evals.find(x=>x.contactId===id)||null);
   const low=D.rows.filter(r=>r.msg>=3&&r.cover!=null&&r.cover<80);
-
-  return `${/* انتخاب ماه، همان سبکِ گزارش جامع بچینگ */""}
+  return `
   <div class="card"><h3>ماه گزارش</h3>
    <div class="chips">${bfMonths(14).map(y=>`<button class="chip ${y===ym?"on":""}" data-bfym="${esc(y)}">${ymLabel(y)}</button>`).join("")}</div>
-   <div class="note">دامنه: فقط اوپراتورهای بچینگ. بازه: ${tdJs(D.f)} تا ${tdJs(D.t)}.</div></div>
-
-  <div class="card"><h3>عملکرد از روی رکوردها</h3>
-   ${D.has?`<div class="scrollx"><table>
-     <tr><th>اوپراتور</th><th>شیفت</th><th>روز</th><th>تولید (م³)</th><th>تن</th>
-         <th>تعمیر</th><th>عیب اعلامی</th><th>خرابی اعلامی</th><th>توقف (دقیقه)</th></tr>
-     ${D.rows.map(r=>`<tr><td>${esc(r.name)}</td><td>${fa(r.shifts)}</td><td>${fa(r.days)}</td>
-       <td>${fa(r.vol)}</td><td>${fa(r.tons)}</td><td>${fa(r.rep)}</td><td>${fa(r.iss)}</td>
-       <td>${fa(r.fault)}</td><td>${fa(r.stopMin)}</td></tr>`).join("")}
-     <tr style="font-weight:600"><td>جمع</td><td>${fa(D.tot.shifts)}</td><td>${fa(D.tot.days)}</td>
-       <td>${fa(D.tot.vol)}</td><td></td><td>${fa(D.tot.rep)}</td><td>${fa(D.tot.iss)}</td><td></td><td></td></tr>
-    </table></div>
-    ${D.noOp.n?`<div class="note" style="color:var(--warn)">${fa(D.noOp.n)} ثبت تولید (${fa(D.noOp.vol)} م³) اوپراتور مشخصی ندارد و در هیچ سطری نیامده.</div>`:""}
-    <div class="note">فرمول هر ستون: «شیفت» شمار ثبت‌های تولید، «روز» شمار روزهای یکتا،
-     «تولید» جمع م³ همان ثبت‌ها، «تن» جمع تن (نبودش از م³ × ${fa(M3_TON)}).
-     «تعمیر» و «عیب اعلامی» شمار رکوردهای گزارش کار اوپراتور.
-     «خرابی اعلامی» و «توقف» فقط آنهایی است که <b>خودش اعلام کرده</b>، نه هر خرابی در شیفتش —
-     شیفتِ خرابی در رکورد نیست و نسبت‌دادنش به شیفت حدس می‌شد.</div>`
-    :`<div class="note">برای این ماه هیچ رکوردی از اوپراتورها نیست — <b>داده ناکافی</b>.
-      جدولِ پر از صفر نشان نمی‌دهیم، چون صفر یعنی «کاری نکرد» و این با «داده نداریم» یکی نیست.</div>`}
-  </div>
-
-  <div class="card"><h3>پوشش گزارش‌دهی</h3>
-   ${D.rows.some(r=>r.msg)?`<div class="scrollx"><table>
-     <tr><th>اوپراتور</th><th>پیام ماه</th><th>رکورد شد</th><th>هنوز خوانده نشده</th>
-         <th>بی‌رکورد</th><th>کنار گذاشته</th><th>پوشش</th></tr>
-     ${D.rows.filter(r=>r.msg).map(r=>`<tr><td>${esc(r.name)}</td><td>${fa(r.msg)}</td>
-       <td>${fa(r.made)}</td><td>${fa(r.queued)}</td><td>${fa(r.empty)}</td>
-       <td>${fa(r.off)}</td><td>${cv(r)}</td></tr>`).join("")}
-    </table></div>
-    ${low.length?`<div class="note" style="color:var(--warn)">عددهای بالا برای
-      ${low.map(r=>esc(r.name)).join("، ")} کمتر از واقع است: بخشی از پیام‌هایشان هنوز رکورد نشده.</div>`:""}
-    <div class="note">این جدول می‌گوید چقدر می‌شود به جدول بالا اعتماد کرد.
-     «رکورد شد» یعنی از آن پیام دست‌کم یک رکورد درآمده. «بی‌رکورد» یعنی پیام خوانده شد
-     ولی چیزی از آن ساخته نشد (تعارف، پرسش شخصی، یا متنی که خوانش خودکار نفهمیده).</div>`
-    :`<div class="note">برای این ماه پیامکی از اوپراتورها ثبت نشده.</div>`}
-  </div>
-
-  <div class="card"><h3>خوانش هوش مصنوعی</h3>
-   ${AI_ON()?`<div class="row"><button class="primary" id="opmRun">خواندن پیام‌های ${ymLabel(ym)}</button>
-     ${D.evals.length?`<button id="opmClr">پاک کردن ارزیابی‌های این ماه</button>`:""}</div>
-    <div id="opmProg" class="note"></div>`
-    :`<div class="note" style="color:var(--warn)">سرویس هوش مصنوعی تنظیم نشده.
-      در تب تنظیمات آدرس سرور دستیار و رمز اپ را وارد کن، و روی سرور
-      <code>AI_URL</code> و <code>AI_KEY</code> را بگذار.</div>`}
-   ${D.rows.filter(r=>ev(r.id)).map(r=>{ const e=ev(r.id);
-     return `<div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:10px">
-      <div style="font-weight:600">${esc(r.name)}</div>
-      <div class="m"><span class="tag">${fa(e.n||0)} پیام</span> <span class="tag">${tdJs(localISO(new Date(+e.at||Date.now())))}</span></div>
-      <div style="margin-top:6px;white-space:pre-wrap">${esc(cleanMd(e.text||""))}</div></div>`;}).join("")}
-   <div class="note">این بخش را مدل نوشته، نه برنامه. عددهای جدولِ بالا از رکوردها می‌آید؛
-    اینجا فقط خوانشِ متنِ پیام‌هاست و پیش از ارائه به مدیر باید خودت آن را بخوانی.</div>
-  </div>`;
+   <div class="row" style="margin-top:8px"><button class="primary" id="opmOut">خروجی برای ارائه به مدیریت</button></div>
+   <div class="note">دامنه: اوپراتورهای بچینگ. خروجی یک فایل است که می‌شود چاپ کرد یا فرستاد.</div></div>
+  ${opmCal(ym)}
+  ${opmBody(D,ym)}
+  ${low.length?`<div class="card" style="border-color:var(--warn)"><h3>پیش از ارائه</h3>
+    <div class="note" style="color:var(--warn)">پوشش گزارش‌دهی ${low.map(r=>esc(r.name)).join("، ")}
+     زیر ۸۰٪ است، یعنی عدد تولیدشان کمتر از واقع است. پیش از دادن گزارش به مدیر،
+     پیام‌های خوانده‌نشده‌ی تب پیامک را تعیین تکلیف کن.</div></div>`:""}`;
 }
 
 function vBatchFull(){ const ym=bfYM(), D=bfData(ym), has=new Set(S.msum.map(x=>x.ym));
@@ -9172,9 +9381,9 @@ async function renderPdf(blocks,onp){
 }
 
 /* ---------- Claude: گفتگو و تحلیل هفتگی ---------- */
-async function callClaude(prompt){const cfg=LS.get("cfg",{}); if(!cfg.url||!cfg.token) throw new Error("ابتدا در تب تنظیمات آدرس سرور و رمز اپ را وارد کنید.");
+async function callClaude(prompt,mx){const cfg=LS.get("cfg",{}); if(!cfg.url||!cfg.token) throw new Error("ابتدا در تب تنظیمات آدرس سرور و رمز اپ را وارد کنید.");
   const ctl=new AbortController(), tm=setTimeout(()=>ctl.abort(),150000);
-  try{ const r=await fetch(cfg.url.replace(/\/+$/,"")+"/ask",{method:"POST",signal:ctl.signal,headers:{"content-type":"application/json","x-app-token":cfg.token},body:JSON.stringify({prompt})});
+  try{ const r=await fetch(cfg.url.replace(/\/+$/,"")+"/ask",{method:"POST",signal:ctl.signal,headers:{"content-type":"application/json","x-app-token":cfg.token},body:JSON.stringify(mx>0?{prompt,max:mx}:{prompt})});
     const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||("کد خطا "+r.status)); return j.text||""; }
   catch(e){ throw new Error(e.name==="AbortError"?"زمان پاسخ تمام شد":(e.message||"خطای ارتباط")); } finally{ clearTimeout(tm); }}
 const ROLE=`تو مشاور فنی یک کارخانه تولید بتن آماده در ایران هستی. مخاطبت «دستیار سرپرست کارگاه» است که باید خودش گزارش، آمار و ایده به مدیر بدهد. به فارسی روان، دقیق و عملیاتی پاسخ بده و فقط بر اساس داده‌ها نتیجه بگیر؛ اگر داده کافی نیست صریح بگو.`;
@@ -10348,6 +10557,15 @@ document.addEventListener("click",async e=>{
   if(b.dataset.monym){ LS.set("monYM",b.dataset.monym); render(); return; }
   if(b.dataset.bfym){ LS.set("bfYM",b.dataset.bfym); render(); return; }
   if(b.id==="bfOut"){ await bfShare(); return; }
+  if(b.id==="opmOnly"){ LS.set("opmOnlyMiss",!LS.get("opmOnlyMiss",false)); render(); return; }
+  if(b.dataset.ocadd){ const [d,sh]=b.dataset.ocadd.split("|"); opmCellBox(d,sh,""); return; }
+  if(b.dataset.ocedit){ const r=(S.opprod||[]).find(x=>x.id===b.dataset.ocedit);
+    if(r) opmCellBox(r.date,String(r.shift||""),r.id); return; }
+  if(b.id==="ocSave"){ if(await opmCellSave(b.dataset.d,b.dataset.sh,b.dataset.id)){ modalClose(); render(); } return; }
+  if(b.id==="ocDel"){ const r=(S.opprod||[]).find(x=>x.id===b.dataset.id);
+    if(r&&confirm("این ثبت حذف شود؟")){ await del("opprod",r.id);
+      try{ await syncProdDay(r.date); }catch(e){} modalClose(); render(); } return; }
+  if(b.id==="opmOut"){ await opmShare(); return; }
   if(b.dataset.hvsh){ LS.set("hvShift",b.dataset.hvsh); render(); return; }
   if(b.dataset.hvnew||b.dataset.hvedit){ hvCompose(LS.get("hvDate",todayISO()),LS.get("hvShift",hvShifts()[0])); return; }
   if(b.id==="hvAdd"){ const H=window.__hv; if(H){ H.items.push({id:uid(),src:"",kind:"other",
@@ -10358,8 +10576,6 @@ document.addEventListener("click",async e=>{
     await hvSave(H.d,H.sh,items,note); window.__hv=null; modalClose(); render(); return; }
   if(b.dataset.hvack){ await hvAck(b.dataset.hvack); return; }
   if(b.dataset.hvset){ const [h,i,st]=b.dataset.hvset.split("|"); await hvSet(h,i,st); return; }
-  if(b.id==="opmRun"){ b.disabled=true; try{ await opmRun(bfYM()); } finally{ b.disabled=false; } return; }
-  if(b.id==="opmClr"){ await opmClear(bfYM()); return; }
   if(b.id==="monOut"){ const ym=LS.get("monYM","")||monYMs()[0]||lastYM(), D=monData(ym);
     const T=(h,rows)=>`<table><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
     const html=`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>گزارش ${ymLabel(ym)}</title>
@@ -12382,6 +12598,10 @@ async function ycSave(){
   await persist("sheets"); await shApply(sh);
   return sh.rows.length;
 }
+  /* فرم‌های خودِ کاربر. در پاک‌سازی ۱.۹.۷ به اشتباه با myKind حذف شد و
+     تب «گزارش من» می‌ترکید؛ برگردانده شد. */
+  function mySheets(k){ const F=k?[k]:myForms();
+    return S.sheets.filter(x=>F.indexOf(x.kind)>=0&&x.by===meId()).sort((a,b)=>b.date<a.date?-1:1); }
 function vMy(){
   if(ME&&ME.role==="wash") return vWashOp();        /* صفحه‌ی علامت‌زدنی، بی‌هیچ تایپ */
   if(ME&&ME.role==="yardchief") return vYardChief();  /* سرکارگر محوطه، برای کل اکیپ */

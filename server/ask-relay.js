@@ -23,7 +23,9 @@ const AI_MODEL= process.env.AI_MODEL || "";
 /* کامنتِ ته خط در EnvironmentFile جزو مقدار خوانده می‌شود؛
    پس تا اولین فاصله یا # بریده می‌شود تا یک اشتباه تایپی سرویس را نخواباند. */
 const AI_FMT  = (process.env.AI_FORMAT || "openai").toLowerCase().trim().split(/[\s#]/)[0];
-const MAXTOK  = +(process.env.AI_MAX_TOKENS || 4096);
+/* سقف پیش‌فرض بالا نگه داشته می‌شود: مدل‌های تازه توکنِ استدلال را هم از
+   همین سهم برمی‌دارند و با ۴۰۹۶ پاسخ وسط کار قطع می‌شد. */
+const MAXTOK  = +(process.env.AI_MAX_TOKENS || 16384);
 const TIMEOUT = +(process.env.AI_TIMEOUT_S || 120) * 1000;
 const MAXCH   = +(process.env.AI_MAX_CHARS || 120000);
 /* فقط این نشانی‌ها اجازه دارند به رله وصل شوند. خالی یعنی هر نشانی. */
@@ -43,12 +45,37 @@ function post(urlStr, headers, bodyStr) {
       headers: Object.assign({}, headers, { "content-length": buf.length })
     }, res => {
       const p = []; res.on("data", c => p.push(c));
-      res.on("end", () => resolve({ status: res.statusCode, text: Buffer.concat(p).toString("utf8") }));
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(p).toString("utf8") }));
     });
     req.setTimeout(TIMEOUT, () => req.destroy(new Error("زمان پاسخ سرویس تمام شد")));
     req.on("error", reject);
     req.end(buf);
   });
+}
+
+/* ۴۲۹ یعنی سهمیه. گوگل در خود پاسخ می‌گوید چقدر باید صبر کرد (RetryInfo)
+   و کدام سهمیه پر شده (دقیقه‌ای یا روزانه). این را بیرون می‌کشیم تا هم
+   خودمان درست صبر کنیم و هم به کاربر چیزی بگوییم که به دردش بخورد. */
+function quotaInfo(j, headers) {
+  let wait = 0, scope = "";
+  const det = (j && j.error && j.error.details) || [];
+  for (const d of det) {
+    const ty = String(d["@type"] || "");
+    if (/RetryInfo/.test(ty) && d.retryDelay) {
+      const m = /^([\d.]+)s$/.exec(String(d.retryDelay));
+      if (m) wait = Math.ceil(+m[1]);
+    }
+    if (/QuotaFailure/.test(ty)) {
+      for (const v of (d.violations || [])) {
+        const q = String(v.quotaId || v.quotaMetric || "");
+        if (/PerDay/i.test(q)) scope = "روزانه";
+        else if (/PerMinute/i.test(q) && !scope) scope = "دقیقه‌ای";
+      }
+    }
+  }
+  const ra = headers && (headers["retry-after"] || headers["Retry-After"]);
+  if (!wait && ra && /^\d+$/.test(String(ra))) wait = +ra;
+  return { wait, scope };
 }
 
 function readBody(req, cap) {
@@ -119,8 +146,32 @@ http.createServer(async (req, res) => {
 
   const t0 = Date.now();
   try {
-    const r = await post(url, headers, JSON.stringify(payload));
+    let r = await post(url, headers, JSON.stringify(payload));
     let j = null; try { j = JSON.parse(r.text); } catch (e) {}
+
+    /* روی ۴۲۹ به اندازه‌ای که خود سرویس گفته صبر می‌کنیم و دوباره می‌زنیم،
+       حداکثر دو بار. سهمیه‌ی روزانه با صبر درست نمی‌شود، پس آنجا تلاش
+       دوباره نمی‌کنیم و همان را به کاربر می‌گوییم. */
+    for (let a = 0; a < 2 && r.status === 429; a++) {
+      const q = quotaInfo(j, r.headers);
+      if (q.scope === "روزانه") break;
+      const w = Math.min(Math.max(q.wait || 8, 2), 60);
+      console.log(new Date().toISOString(), "۴۲۹ — " + w + " ثانیه صبر و تلاش دوباره");
+      await new Promise(z => setTimeout(z, w * 1000));
+      r = await post(url, headers, JSON.stringify(payload));
+      j = null; try { j = JSON.parse(r.text); } catch (e) {}
+    }
+
+    if (r.status === 429) {
+      const q = quotaInfo(j, r.headers);
+      const msg = q.scope === "روزانه"
+        ? "سهمیه‌ی روزانه‌ی سرویس هوش مصنوعی تمام شده. تا فردا یا تا ارتقای حساب کار نمی‌کند."
+        : "سرویس هوش مصنوعی شلوغ است (سهمیه‌ی " + (q.scope || "دقیقه‌ای") + ")."
+          + (q.wait ? " حدود " + q.wait + " ثانیه دیگر دوباره امتحان کن." : " کمی بعد دوباره امتحان کن.");
+      console.log(new Date().toISOString(), "۴۲۹ نهایی", q.scope || "?", (Date.now() - t0) + "ms");
+      return json(429, { ok: false, error: msg, retryAfter: q.wait || 0, quota: q.scope || "" });
+    }
+
     if (r.status < 200 || r.status > 299) {
       const m = (j && (j.error && (j.error.message || j.error.type) || j.message || j.error)) || "";
       /* متن خطای سرویس بریده می‌شود تا کلید در آن بازتاب نیابد. */

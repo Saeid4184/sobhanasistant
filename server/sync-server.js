@@ -76,7 +76,7 @@ const AI_MODEL  = process.env.AI_MODEL  || "";
 /* کامنتِ ته خط در EnvironmentFile جزو مقدار خوانده می‌شود؛
    پس تا اولین فاصله یا # بریده می‌شود تا یک اشتباه تایپی سرویس را نخواباند. */
 const AI_FORMAT = (process.env.AI_FORMAT || "openai").toLowerCase().trim().split(/[\s#]/)[0];
-const AI_MAXTOK = +(process.env.AI_MAX_TOKENS || 4096);
+const AI_MAXTOK = +(process.env.AI_MAX_TOKENS || 16384);
 const AI_TIMEOUT= +(process.env.AI_TIMEOUT_S || 120) * 1000;
 const AI_MAXCH  = +(process.env.AI_MAX_CHARS || 120000);   // سقف اندازه‌ی پرسش
 /* دسترسی سرور ایران به سرویس‌های هوش مصنوعی بسته است. دو راه:
@@ -125,7 +125,7 @@ function httpPost(urlStr, headers, bodyStr, timeoutMs) {
     const req = (secure ? https : http).request(opts, res => {
       const parts = [];
       res.on("data", c => parts.push(c));
-      res.on("end", () => resolve({ status: res.statusCode, text: Buffer.concat(parts).toString("utf8") }));
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(parts).toString("utf8") }));
     });
     req.setTimeout(timeoutMs, () => { req.destroy(new Error("زمان پاسخ سرویس هوش مصنوعی تمام شد")); });
     req.on("error", e => reject(e));
@@ -163,9 +163,18 @@ async function askUpstream(prompt, maxTok) {
   const r = await httpPost(url, headers, JSON.stringify(body), AI_TIMEOUT);
   let j = null; try { j = JSON.parse(r.text); } catch (e) {}
   if (r.status < 200 || r.status > 299) {
+    /* رله خودش پیام فارسی روشن می‌سازد (مثلاً سهمیه‌ی روزانه)؛ همان عیناً
+       رد می‌شود، نه پیچیده در یک پیام دیگر. */
+    if (AI_FORMAT === "relay" && j && typeof j.error === "string" && j.error.trim()) {
+      const e = new Error(j.error);
+      e.httpStatus = r.status; e.retryAfter = +j.retryAfter || 0;
+      throw e;
+    }
     /* پیام خطای سرویس ممکن است کلید را بازتاب دهد؛ فقط کد و ۲۰۰ نویسه برمی‌گردد. */
     const m = (j && (j.error && (j.error.message || j.error.type) || j.message || j.error)) || "";
-    throw new Error("سرویس هوش مصنوعی کد " + r.status + (m ? ": " + String(m).slice(0, 200) : ""));
+    const e = new Error("سرویس هوش مصنوعی کد " + r.status + (m ? ": " + String(m).slice(0, 200) : ""));
+    e.httpStatus = r.status;
+    throw e;
   }
   if (!j) throw new Error("پاسخ سرویس هوش مصنوعی JSON نبود");
   const out = AI_FORMAT === "relay" ? (j.text || "")
@@ -477,7 +486,9 @@ const srv = http.createServer(async (req, res) => {
     catch (e) {
       const msg = e && e.name === "AbortError" ? "زمان پاسخ سرویس هوش مصنوعی تمام شد"
                                                : (e && e.message || "خطای سرویس هوش مصنوعی");
-      return json(502, { ok: false, error: msg });
+      /* ۴۲۹ با همان کد برمی‌گردد تا اپ بفهمد سهمیه است، نه خرابی سرویس. */
+      const st = (e && e.httpStatus === 429) ? 429 : 502;
+      return json(st, { ok: false, error: msg, retryAfter: (e && e.retryAfter) || 0 });
     }
   }
 
