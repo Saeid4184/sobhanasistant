@@ -179,8 +179,10 @@ const f5=await p.evaluate(()=>{ ME=S.users.find(u=>u.id==="uM"); tab="chat"; ren
   return {a,b};});
 ok(f5.a&&f5.b,"مدیر با اینکه فرم‌های کارخانه را ندارد، کادر پیام و فرم مرخصی را دارد");
 
+/* نسخه‌ی ثابت اینجا با هر انتشار می‌شکست و بی‌خود قرمز می‌شد؛ یکی بودن
+   نسخه‌ی اپ و سرویس‌ورکر را t-version می‌پاید، اینجا فقط قالبش. */
 const v=await p.evaluate(()=>APP_BUILD);
-ok(v==="1.9.2","نسخه ۱.۹.۲");
+ok(/^\d+\.\d+\.\d+$/.test(v),"نسخه قالب درست دارد ("+v+")");
 ok(errs.length===0,"بدون خطای کنسول"+(errs.length?": "+errs[0].slice(0,160):""));
 console.log("\n==== نتیجه: "+pass+" موفق، "+fail+" ناموفق ====");
 await b.close(); process.exit(fail?1:0);
