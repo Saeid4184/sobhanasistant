@@ -133,6 +133,34 @@ function httpPost(urlStr, headers, bodyStr, timeoutMs) {
   });
 }
 
+/* ۴۲۹ یعنی سهمیه. گوگل در خود پاسخ می‌گوید چقدر باید صبر کرد (RetryInfo)
+   و کدام سهمیه پر شده. بدون این، کاربر فقط «کد ۴۲۹» می‌دید و نمی‌فهمید
+   باید یک دقیقه صبر کند یا تا فردا. */
+function quotaInfo(j, headers) {
+  let wait = 0, scope = "";
+  const det = (j && j.error && j.error.details) || [];
+  for (const d of det) {
+    const ty = String(d["@type"] || "");
+    if (/RetryInfo/.test(ty) && d.retryDelay) {
+      const m = /^([\d.]+)s$/.exec(String(d.retryDelay));
+      if (m) wait = Math.ceil(+m[1]);
+    }
+    if (/QuotaFailure/.test(ty)) {
+      for (const v of (d.violations || [])) {
+        const q = String(v.quotaId || v.quotaMetric || "");
+        if (/PerDay/i.test(q)) scope = "روزانه";
+        else if (/PerMinute/i.test(q) && !scope) scope = "دقیقه‌ای";
+      }
+    }
+  }
+  const ra = headers && (headers["retry-after"] || headers["Retry-After"]);
+  if (!wait && ra && /^\d+$/.test(String(ra))) wait = +ra;
+  const txt = String((j && j.error && (j.error.message || j.error.status)) || "");
+  if (!scope && /per day|daily/i.test(txt)) scope = "روزانه";
+  if (!scope && /per minute/i.test(txt)) scope = "دقیقه‌ای";
+  return { wait, scope };
+}
+
 async function askUpstream(prompt, maxTok) {
   if (!AI_URL || !AI_KEY) throw new Error("سرویس هوش مصنوعی روی سرور تنظیم نشده (AI_URL و AI_KEY)");
   const mt = Math.min(AI_MAXTOK, Math.max(256, +maxTok || AI_MAXTOK));
@@ -160,8 +188,33 @@ async function askUpstream(prompt, maxTok) {
              messages: [{ role: "user", content: prompt }] };
   }
 
-  const r = await httpPost(url, headers, JSON.stringify(body), AI_TIMEOUT);
+  let r = await httpPost(url, headers, JSON.stringify(body), AI_TIMEOUT);
   let j = null; try { j = JSON.parse(r.text); } catch (e) {}
+
+  /* وقتی مستقیم به سرویس وصلیم (نه از راه رله) خودمان روی سهمیه‌ی
+     دقیقه‌ای صبر می‌کنیم و دوباره می‌زنیم. سهمیه‌ی روزانه با صبر درست
+     نمی‌شود، پس آنجا تلاش دوباره بی‌فایده است. */
+  if (AI_FORMAT !== "relay") {
+    for (let a = 0; a < 2 && r.status === 429; a++) {
+      const q = quotaInfo(j, r.headers);
+      if (q.scope === "روزانه") break;
+      const w = Math.min(Math.max(q.wait || 8, 2), 60);
+      console.log(new Date().toISOString(), "۴۲۹ — " + w + " ثانیه صبر و تلاش دوباره");
+      await new Promise(z => setTimeout(z, w * 1000));
+      r = await httpPost(url, headers, JSON.stringify(body), AI_TIMEOUT);
+      j = null; try { j = JSON.parse(r.text); } catch (e) {}
+    }
+    if (r.status === 429) {
+      const q = quotaInfo(j, r.headers);
+      const e = new Error(q.scope === "روزانه"
+        ? "سهمیه‌ی روزانه‌ی سرویس هوش مصنوعی تمام شده. تا فردا یا تا ارتقای حساب کار نمی‌کند."
+        : "سرویس هوش مصنوعی شلوغ است (سهمیه‌ی " + (q.scope || "دقیقه‌ای") + ")."
+          + (q.wait ? " حدود " + q.wait + " ثانیه دیگر دوباره امتحان کن." : " کمی بعد دوباره امتحان کن."));
+      e.httpStatus = 429; e.retryAfter = q.wait || 0;
+      throw e;
+    }
+  }
+
   if (r.status < 200 || r.status > 299) {
     /* رله خودش پیام فارسی روشن می‌سازد (مثلاً سهمیه‌ی روزانه)؛ همان عیناً
        رد می‌شود، نه پیچیده در یک پیام دیگر. */

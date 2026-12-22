@@ -20,6 +20,10 @@ const BIND    = process.env.BIND || "0.0.0.0";
 const AI_URL  = process.env.AI_URL   || "";
 const AI_KEY  = process.env.AI_KEY   || "";
 const AI_MODEL= process.env.AI_MODEL || "";
+/* مدل دوم، فقط برای وقتی سهمیه‌ی روزانه‌ی مدل اول تمام شود. در گوگل
+   سهمیه‌ی هر مدل جداست، پس یک مدل سبک‌تر اینجا یعنی تحلیل تا فردا
+   زمین نمی‌ماند. خالی یعنی این رفتار خاموش است. */
+const AI_MODEL2= (process.env.AI_MODEL_FALLBACK || "").trim().split(/[\s#]/)[0];
 /* کامنتِ ته خط در EnvironmentFile جزو مقدار خوانده می‌شود؛
    پس تا اولین فاصله یا # بریده می‌شود تا یک اشتباه تایپی سرویس را نخواباند. */
 const AI_FMT  = (process.env.AI_FORMAT || "openai").toLowerCase().trim().split(/[\s#]/)[0];
@@ -160,6 +164,21 @@ http.createServer(async (req, res) => {
       await new Promise(z => setTimeout(z, w * 1000));
       r = await post(url, headers, JSON.stringify(payload));
       j = null; try { j = JSON.parse(r.text); } catch (e) {}
+    }
+
+    /* سهمیه‌ی روزانه در گوگل برای هر مدل جداست، پس اگر مدل دومی تعریف
+       شده باشد یک بار با آن امتحان می‌شود. این «ارتقا» نیست؛ فقط کاری
+       می‌کند که تحلیل تا فردا کامل زمین نماند. */
+    if (r.status === 429 && AI_MODEL2 && quotaInfo(j, r.headers).scope === "روزانه") {
+      const cur = AI_MODEL || (AI_FMT === "gemini" ? "gemini-flash-latest"
+        : AI_FMT === "anthropic" ? "claude-sonnet-4-5" : "gpt-4o-mini");
+      console.log(new Date().toISOString(), "سهمیه‌ی روزانه‌ی " + cur + " تمام شد — تلاش با " + AI_MODEL2);
+      /* در قالب gemini نام مدل داخل آدرس است، در بقیه داخل payload. */
+      const u2 = url.split(encodeURIComponent(cur)).join(encodeURIComponent(AI_MODEL2)).split(cur).join(AI_MODEL2);
+      const p2 = JSON.parse(JSON.stringify(payload));
+      if (p2.model) p2.model = AI_MODEL2;
+      const r2 = await post(u2, headers, JSON.stringify(p2));
+      if (r2.status >= 200 && r2.status <= 299) { r = r2; try { j = JSON.parse(r2.text); } catch (e) { j = null; } }
     }
 
     if (r.status === 429) {

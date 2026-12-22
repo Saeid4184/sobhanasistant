@@ -1397,7 +1397,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.3.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.3.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -3599,7 +3599,18 @@ async function aiExtract(manual){
 ${aiHints(L)}قاعده‌ها: متن هر قطعه باید عیناً بخشی از پیام اصلی باشد و حق نداری کلمه‌ای اضافه یا کم کنی. هیچ عدد تازه‌ای نساز. اگر شک داری conf را زیر ۰٫۶ بگذار و نوع را report بنویس. «از خط خارج» یعنی fault و «اومد تو خط» یعنی ready.
 پیام‌ها: ${JSON.stringify(L.map(x=>({id:x.id,role:(S.contacts.find(c=>c.id===x.contactId)||{}).role||"",text:x.body})))}`;
   const t0=Date.now(); let arr=null, txt="";
-  try{ txt=await callClaude(prompt,12000); arr=aiArr(txt);
+  /* سهمیه‌ی دقیقه‌ای با صبر درست می‌شود، پس یک بار خودمان صبر می‌کنیم و
+     دوباره می‌زنیم؛ سهمیه‌ی روزانه با صبر درست نمی‌شود و همان را می‌گوییم. */
+  const ask=async()=>{
+    try{ return await callClaude(prompt,12000); }
+    catch(e){
+      const w=+e.retryAfter||0;
+      if(e.httpStatus!==429||e.quota==="روزانه"||w<=0||w>90) throw e;
+      if(manual) alert("سرویس هوش مصنوعی شلوغ است. "+fa(w)+" ثانیه صبر می‌کنم و دوباره می‌زنم.");
+      await new Promise(z=>setTimeout(z,(w+2)*1000));
+      return await callClaude(prompt,12000);
+    } };
+  try{ txt=await ask(); arr=aiArr(txt);
     if(!arr.length) throw new Error("پاسخ دستیار خوانده نشد. متن خامش در تنظیمات، سابقه‌ی دستیار هست.");
     await save("aiLog",{id:uid(),at:Date.now(),kind:"extract",n:L.length,ms:Date.now()-t0,ok:true,raw:String(txt).slice(0,3000)});
   }catch(e){ await save("aiLog",{id:uid(),at:Date.now(),kind:"extract",n:L.length,ms:Date.now()-t0,ok:false,err:String(e.message||e),raw:String(txt).slice(0,1500)});
@@ -9470,8 +9481,16 @@ async function renderPdf(blocks,onp){
 async function callClaude(prompt,mx){const cfg=LS.get("cfg",{}); if(!cfg.url||!cfg.token) throw new Error("ابتدا در تب تنظیمات آدرس سرور و رمز اپ را وارد کنید.");
   const ctl=new AbortController(), tm=setTimeout(()=>ctl.abort(),150000);
   try{ const r=await fetch(cfg.url.replace(/\/+$/,"")+"/ask",{method:"POST",signal:ctl.signal,headers:{"content-type":"application/json","x-app-token":cfg.token},body:JSON.stringify(mx>0?{prompt,max:mx}:{prompt})});
-    const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||("کد خطا "+r.status)); return j.text||""; }
-  catch(e){ throw new Error(e.name==="AbortError"?"زمان پاسخ تمام شد":(e.message||"خطای ارتباط")); } finally{ clearTimeout(tm); }}
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){ /* ۴۲۹ یعنی سهمیه؛ کد و زمان صبرش را نگه می‌داریم تا
+                  بالادست بتواند خودش صبر کند، نه اینکه فقط خطا بدهد. */
+      const e=new Error(j.error||("کد خطا "+r.status));
+      e.httpStatus=r.status; e.retryAfter=+j.retryAfter||0; e.quota=j.quota||"";
+      throw e; }
+    return j.text||""; }
+  catch(e){ if(e.httpStatus) throw e;
+    const e2=new Error(e.name==="AbortError"?"زمان پاسخ تمام شد":(e.message||"خطای ارتباط"));
+    throw e2; } finally{ clearTimeout(tm); }}
 const ROLE=`تو مشاور فنی یک کارخانه تولید بتن آماده در ایران هستی. مخاطبت «دستیار سرپرست کارگاه» است که باید خودش گزارش، آمار و ایده به مدیر بدهد. به فارسی روان، دقیق و عملیاتی پاسخ بده و فقط بر اساس داده‌ها نتیجه بگیر؛ اگر داده کافی نیست صریح بگو.`;
 
 
