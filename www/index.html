@@ -1377,7 +1377,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.4.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.4.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -10298,6 +10298,7 @@ document.addEventListener("click",async e=>{
       try{ await syncProdDay(r.date); }catch(e){} modalClose(); render(); } return; }
   if(b.id==="opmOut"){ await opmShare(); return; }
   if(b.id==="opmQ"){ goTab("sms"); return; }
+  if(b.dataset.wchk){ wchkPick(b.dataset.wchk); return; }
   if(b.id==="monOut"){ const ym=LS.get("monYM","")||monYMs()[0]||lastYM(), D=monData(ym);
     const T=(h,rows)=>`<table><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
     const html=`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>گزارش ${ymLabel(ym)}</title>
@@ -11378,9 +11379,27 @@ function tdTile(k,d){ const K=SK[k], L=shOf(k,d); let st=L.length?"ok":"miss", i
   if(k==="fault"){ const F=S.faults.filter(x=>x.date===d); if(F.length&&!L.length){ st="part"; info=`${fa(F.length)} خرابی از پیامک/دستی`; } }
   if(k==="wash"){ const W=S.washes.filter(x=>x.date===d).length, cap=+LS.get("washCap",8)||8; if(W) info=`${fa(W)} از ظرفیت ${fa(cap)}`; if(W&&!L.length) st="part"; if(W>cap) st="warn"; }
   if(k==="fuelcard"){ const F=S.fuel.filter(x=>x.date===d); if(F.length&&!L.length){ st="part"; info=`${fa(F.length)} سوخت‌گیری از پیامک/دستی`; } }
-  if(K.week){ const w=S.sheets.filter(x=>x.kind===k&&x.date>addDays(d,-7)&&x.date<=d), tot=S.machines.filter(m=>m.status!=="غیرفعال"&&m.type===(k==="imix"?"میکسر":"پمپ بتن")).length;
+  if(K.week){ const w=S.sheets.filter(x=>x.kind===k&&x.date>addDays(d,-7)&&x.date<=d),
+      TY={imix:["میکسر"],ipump:["پمپ بتن"],idump:["کمپرسی","کمپرسی تریلی"]}[k]||[],
+      tot=S.machines.filter(m=>m.status!=="غیرفعال"&&TY.includes(m.type)).length;
     info=`${fa(new Set(w.map(x=>x.meta.m)).size)} از ${fa(tot)} دستگاه در ۷ روز اخیر`; st=w.length?(new Set(w.map(x=>x.meta.m)).size>=tot?"ok":"part"):"miss"; }  if(k==="dump"&&isFri(d)&&!L.length){ st="off"; info="جمعه"; }
   return {st,info}; }
+/* سه چک‌لیست هفتگی از بیرون یک کاشی‌اند: اول ناوگان را می‌پرسد، بعد
+   همان فرم همیشگی را باز می‌کند. فرم‌ها و داده‌شان دست‌نخورده‌اند. */
+const WCHK=["imix","ipump","idump"];
+const WCHK_L={imix:"میکسر",ipump:"پمپ",idump:"کمپرسی و تریلی"};
+function wchkTile(d){
+  const P=WCHK.map(k=>({k,s:tdTile(k,d)})), ok=P.filter(x=>x.s.st==="ok").length;
+  const st=ok===P.length?"ok":(P.some(x=>x.s.st==="ok"||x.s.st==="part")?"part":"miss");
+  const [lb,cl]=TD_ST[st];
+  return `<button class="tdt ${st}" data-wchk="${d}"><span class="ic">✅</span><span class="tx"><b>چک‌لیست هفتگی ناوگان</b><small>${P.map(x=>WCHK_L[x.k]+": "+x.s.info).join(" • ")}</small></span><span class="tag ${cl}">${lb}</span></button>`;
+}
+function wchkPick(d){
+  showModal(`<h3 style="margin:0 0 8px">چک‌لیست هفتگی — کدام ناوگان؟</h3>
+   <div class="tdgrid">${WCHK.map(k=>{ const s=tdTile(k,d), [lb,cl]=TD_ST[s.st];
+     return `<button class="tdt ${s.st}" data-td="open" data-k="${k}" data-d="${d}"><span class="ic">${SK[k].ic}</span><span class="tx"><b>${WCHK_L[k]}</b><small>${s.info}</small></span><span class="tag ${cl}">${lb}</span></button>`; }).join("")}</div>
+   <div class="row" style="margin-top:10px"><button class="ghost" data-jdclose="1">بستن</button></div>`);
+}
 const TD_ST={ok:["دریافت شد","ok"],part:["ناقص","soon"],miss:["منتظر","due"],warn:["هشدار","due"],off:["تعطیل",""],pre:["پیش از مبدأ",""]};
 /* ---------- وضعیت لاستیک‌ها: شماتیک دوبعدی و درصد هر لاستیک ---------- */
 /* چیدمان محورها برای هر نوع دستگاه. این مقدارهای پیش‌فرض‌اند و از تنظیمات
@@ -12517,7 +12536,7 @@ function tdFullForms(T,Y,tile,pend){ return `
      <div class="tdgrid">${on.map(k=>tile(k,T)).join("")}</div>
      ${off.length?`<details style="margin-top:8px"><summary class="m">${fa(off.length)} فرم کم‌استفاده (${fa(SK_RARE_D)} روز بی‌ثبت)</summary>
        <div class="tdgrid" style="margin-top:6px">${off.map(k=>tile(k,T)).join("")}</div></details>`:""}</div>`; })()}
-  <div class="card"><h3>بازدیدهای هفتگی</h3><div class="tdgrid">${["imix","ipump","idump","ibatch"].map(k=>tile(k,T)).join("")}</div>
+  <div class="card"><h3>بازدیدهای هفتگی</h3><div class="tdgrid">${wchkTile(T)}${tile("ibatch",T)}</div>
     ${pend?`<div class="row" style="margin-top:8px"><button class="ghost" data-tab="sms">پیامک‌های بررسی‌نشده (${fa(pend)})</button></div>`:""}</div>
   <div class="card"><h3>ماه گذشته — ورود دستی</h3>
    <div class="note">این فرم‌ها برای ماه‌هایی است که روزانه ثبت نشده‌اند. ماه را در بالای هر فرم بنویس (مثل ۱۴۰۵/۰۸). این آمار جدا از داده‌ی روزانه نگه داشته می‌شود و در گزارش با برچسب «ورود دستی ماهانه» می‌آید.</div>
@@ -12529,7 +12548,7 @@ function tdFullForms(T,Y,tile,pend){ return `
 function tdSimpleForms(T,Y,tile,pend){
   const keep=smpForms();
   const dOf=k=>SK[k].mon?lastMonEnd():(SK[k].lag?Y:T);
-  const rest=SK_TODAY.filter(k=>keep.indexOf(k)<0);
+  const rest=SK_TODAY.filter(k=>keep.indexOf(k)<0&&WCHK.indexOf(k)<0);
   return `
   <div class="card" style="border-inline-start:4px solid ${pend?"var(--due)":"var(--ok)"}">
     <h3>صف تأیید — کار روزانه</h3>
@@ -12548,7 +12567,7 @@ function tdSimpleForms(T,Y,tile,pend){
     <div class="tdgrid" style="margin-top:8px">${keep.length?keep.map(k=>tile(k,dOf(k))).join(""):`<div class="empty">هیچ فرمی اضطراری علامت نخورده</div>`}</div></div>
   <details class="card"><summary><b>همه فرم‌ها</b> <span class="m">(${fa(rest.length)} فرم — هر وقت لازم شد)</span></summary>
     <div class="note" style="margin-top:8px">هیچ‌کدام حذف نشده‌اند. اگر فرمی را هر روز لازم داری، در تنظیمات اضطراری علامتش بزن.</div>
-    <div class="tdgrid" style="margin-top:8px">${rest.map(k=>tile(k,dOf(k))).join("")}</div></details>`;
+    <div class="tdgrid" style="margin-top:8px">${rest.map(k=>tile(k,dOf(k))).join("")}${WCHK.every(k=>keep.indexOf(k)<0)?wchkTile(T):""}</div></details>`;
 }
 function vToday(){ const T=tdDay||todayISO(), Y=addDays(T,-1);
   const tile=(k,d)=>{ const K=SK[k], s=tdTile(k,d), [lb,cl]=TD_ST[s.st];
