@@ -1397,7 +1397,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.3.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.3.2";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -5698,7 +5698,9 @@ function vBackupCard(){
 function auditRows(lim){
   const out=[];
   for(const c of COLS){ for(const r of (S[c]||[])){ const H=r&&r.mhist; if(!H||!H.length) continue;
-    for(const h of H) out.push({col:c,id:r.id,date:r.date||"",f:h.f,a:h.a,b:h.b,who:h.who||"",at:+h.at||0}); } }
+    for(const h of H) out.push({col:c,id:r.id,date:r.date||"",
+      f:h.f||h.k||"", a:h.a!=null?h.a:h.from, b:h.b!=null?h.b:h.to,
+      who:h.who||h.byName||h.by||"", at:+h.at||0}); } }
   out.sort((a,b)=>b.at-a.at);
   return out.slice(0,lim||120); }
 function vAudit(){
@@ -8816,10 +8818,12 @@ async function opmMove(id,date,shift){
   if(from===date&&fsh===String(shift||"")) return;
   /* ثبتی که از پیامک آمده و جابه‌جا شده دیگر «پیامکی خام» نیست، تا در
      کارت کامل بودن داده همان‌جور که هست شمرده شود. */
-  await save("opprod",Object.assign({},r,{date,shift:String(shift||""),
+  const moved=Object.assign({},r,{date,shift:String(shift||""),
     src:r.src==="sms"?"sms-fix":(r.src||"manual"),
     by:meId()||"", byName:(ME&&ME.name)||"", at:Date.now(),
-    hist:(r.hist||[]).concat([{at:Date.now(),by:meId()||"",v:+r.volume||0,from,fsh}])}));
+    hist:(r.hist||[]).concat([{at:Date.now(),by:meId()||"",v:+r.volume||0,from,fsh}])});
+  opmHist(r,moved,["date","shift"]);
+  await save("opprod",moved);
   try{ await syncProdDay(from); if(date!==from) await syncProdDay(date); }catch(e){}
   render();
 }
@@ -8862,6 +8866,21 @@ document.addEventListener("pointerup",async e=>{
 });
 document.addEventListener("pointercancel",()=>{ opmDragEnd(); });
 
+/* سابقه‌ی اصلاح: فیلدهای عوض‌شده را در mhist می‌گذارد تا در صفحه‌ی
+   «سابقه و ممیزی» دیده شوند. بدون این، اصلاح تولید اوپراتور هیچ ردی
+   نمی‌گذاشت و آن صفحه خالی می‌ماند درحالی‌که اصلاح انجام شده بود. */
+function opmHist(old,n,keys){
+  if(!old) return n;
+  const ch=keys.filter(k=>String(old[k]==null?"":old[k])!==String(n[k]==null?"":n[k]));
+  if(!ch.length) return n;
+  const h=(old.mhist||[]).slice();
+  for(const k of ch) h.push({k,from:old[k]==null?"":String(old[k]),to:n[k]==null?"":String(n[k]),
+    at:Date.now(),by:meId(),byName:meName()});
+  n.mfix=[...new Set([...(old.mfix||[]),...ch])];
+  n.mhist=h.length>40?h.slice(-40):h;
+  return n;
+}
+
 async function opmCellSave(date,shift,id){
   /* شیفت از خود جعبه خوانده می‌شود، نه از خانه‌ای که کلیک شده، تا بشود
      ثبتِ افتاده در شیفت اشتباه را جابه‌جا کرد. */
@@ -8880,6 +8899,7 @@ async function opmCellSave(date,shift,id){
     src:old?(old.src==="sms"?"sms-fix":old.src||"manual"):"manual",
     by:meId()||"", byName:(ME&&ME.name)||"", at:Date.now(),
     hist:(old&&old.hist||[]).concat(old?[{at:Date.now(),by:meId()||"",v:+old.volume||0}]:[]) };
+  opmHist(old,rec,["volume","tons","loads","shift","contactId","machineId","note"]);
   await save("opprod",rec);
   try{ await syncProdDay(date); }catch(e){}
   return true;

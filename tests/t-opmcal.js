@@ -116,6 +116,23 @@ const t=(n,c)=>{ c?(ok++,console.log("  ✓ "+n)):(bad++,console.log("  ✗ "+n)
  t("ثبت جابه‌جاشده‌ی پیامکی «اصلاح‌شده» شد", dnd.src==="sms-fix");
  t("تصویر شناور بعد از رها کردن پاک شد", dnd.left===false);
 
+ // هر اصلاح و جابه‌جایی باید در «سابقه و ممیزی» رد بگذارد
+ const au=await p.evaluate(async()=>{
+   modalClose&&modalClose();
+   S.opprod=[{id:"h1",date:"2026-10-25",contactId:"c1",machineId:"b1",volume:100,shift:"روز",src:"sms"}];
+   opmCellBox("2026-10-25","روز","h1");
+   document.getElementById("ocV").value="150";
+   await opmCellSave("2026-10-25","روز","h1");
+   await opmMove("h1","2026-10-26","شب");
+   const rows=auditRows(50);
+   return {n:rows.length, f:rows.map(x=>x.f),
+     vol:rows.find(x=>x.f==="volume"), dt:rows.find(x=>x.f==="date")};
+ });
+ t("اصلاح متراژ در سابقه ثبت شد", !!au.vol);
+ t("سابقه مقدار قبل و بعد را دارد ("+(au.vol&&au.vol.a)+"→"+(au.vol&&au.vol.b)+")",
+   !!au.vol&&String(au.vol.a)==="100"&&String(au.vol.b)==="150");
+ t("جابه‌جایی تاریخ هم در سابقه ثبت شد", !!au.dt);
+
  await b.close();
  console.log(`\n==== نتیجه: ${ok} موفق، ${bad} ناموفق ====`);
  process.exit(bad?1:0);
