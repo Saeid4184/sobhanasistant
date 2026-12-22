@@ -387,9 +387,17 @@ details.item>summary{font-size:14px}
   background:var(--accent);color:#fff;font-size:24px;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
 .advice{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--surface2);font-size:13px;line-height:1.9}
 .linkbtn{background:none;border:none;color:var(--brand);font-family:inherit;font-size:13px;padding:0;cursor:pointer;text-decoration:underline}
-.opmed{cursor:pointer;border:1px dashed var(--line);border-radius:7px;padding:2px 5px;margin-bottom:3px}
+.opmed{display:flex;align-items:center;gap:3px;border:1px dashed var(--line);border-radius:7px;padding:1px 3px;margin-bottom:3px}
 .opmed:hover,.opmed:active{background:var(--surface2);border-style:solid;border-color:var(--brand)}
+.opmhit{flex:1;min-width:0;background:none;border:none;color:inherit;font:inherit;text-align:start;padding:2px;cursor:pointer}
+.opmgrip{touch-action:none;cursor:grab;color:var(--muted);font-size:13px;padding:3px 2px;user-select:none}
 .opmpen{color:var(--brand);font-size:11px;margin-inline-end:4px}
+.opmdup{border-color:var(--warn)}
+.tag.warn{background:transparent;border:1px solid var(--warn);color:var(--warn)}
+.opmdragging{opacity:.35}
+.opmghost{background:var(--surface2);border:1px solid var(--brand);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+td.opmdrop{outline:2px solid var(--brand);outline-offset:-2px;background:var(--surface2)}
+body.opmdragging-on{user-select:none}
 .grid3{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:6px;margin-top:4px}.grid3 input,.grid3 select{padding:8px 6px;font-size:13px}
 .attrow{padding:8px 0;border-bottom:1px solid var(--line)}.attrow .t{font-weight:700;font-size:14px}
 .calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.calg i{font-style:normal;font-size:12px;color:var(--muted)}
@@ -1389,7 +1397,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.2.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.3.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","handover","opeval","avail","machines","tasks","prod","ideas","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","notes","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],handover:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],ideas:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],notes:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -8705,7 +8713,7 @@ function opmFacts(D){
     /* فقط پیام‌های معطل گفته می‌شوند. پیامی که خوانده شد و رکوردی نداشت
        (سلام، درخواست حقوق، پرسش شخصی) درست است و کار معوقه نیست. */
     if(r.msg>=3&&r.queued>0)
-      F.push(`${r.name}: ${fa(r.queued)} پیام از ${fa(r.msg)} پیام این ماه هنوز خوانده نشده.`);
+      F.push(`${r.name}: ${fa(r.queued)} پیام از ${fa(r.msg)} پیام این ماه در «صف تأیید» مانده و هنوز به ثبت تبدیل نشده.`);
     /* مقایسه‌ی شمار شیفت با شمار پیام برداشته شد: یک پیام می‌تواند چند
        بچینگ و کل یک شیفت را پوشش بدهد، پس کم‌بودن پیام از شیفت به معنای
        «شیفت بدون گزارش» نیست. شیفتِ واقعاً بی‌ثبت در تقویم ماه دیده می‌شود. */
@@ -8777,6 +8785,72 @@ function opmCellBox(date,shift,id){
 }
 const fa0=v=>v==null||v===""?"":String(toEn(String(v)));
 
+/* جابه‌جایی ثبت بین خانه‌ها با کشیدنِ دستگیره. رویدادهای pointer استفاده
+   می‌شود تا روی گوشی هم کار کند؛ کشیدن فقط از دستگیره شروع می‌شود تا
+   اسکرول جدول از دست نرود. */
+let opmDrag=null;
+function opmDragEnd(){
+  if(!opmDrag) return null;
+  const d=opmDrag; opmDrag=null;
+  if(d.ghost) d.ghost.remove();
+  if(d.row) d.row.classList.remove("opmdragging");
+  if(d.target) d.target.classList.remove("opmdrop");
+  document.body.classList.remove("opmdragging-on");
+  return d;
+}
+async function opmMove(id,date,shift){
+  const r=(S.opprod||[]).find(x=>x.id===id);
+  if(!r) return;
+  const from=r.date, fsh=String(r.shift||"");
+  if(from===date&&fsh===String(shift||"")) return;
+  /* ثبتی که از پیامک آمده و جابه‌جا شده دیگر «پیامکی خام» نیست، تا در
+     کارت کامل بودن داده همان‌جور که هست شمرده شود. */
+  await save("opprod",Object.assign({},r,{date,shift:String(shift||""),
+    src:r.src==="sms"?"sms-fix":(r.src||"manual"),
+    by:meId()||"", byName:(ME&&ME.name)||"", at:Date.now(),
+    hist:(r.hist||[]).concat([{at:Date.now(),by:meId()||"",v:+r.volume||0,from,fsh}])}));
+  try{ await syncProdDay(from); if(date!==from) await syncProdDay(date); }catch(e){}
+  render();
+}
+document.addEventListener("pointerdown",e=>{
+  const g=e.target&&e.target.closest&&e.target.closest(".opmgrip");
+  if(!g||!can("w")) return;
+  const row=g.closest("[data-opmrow]"); if(!row) return;
+  e.preventDefault(); opmDragEnd();
+  const b=row.getBoundingClientRect(), gh=row.cloneNode(true);
+  gh.className="opmed opmghost";
+  gh.style.cssText="position:fixed;z-index:9999;pointer-events:none;opacity:.92;width:"+b.width+"px;left:"+b.left+"px;top:"+b.top+"px";
+  document.body.appendChild(gh);
+  row.classList.add("opmdragging"); document.body.classList.add("opmdragging-on");
+  opmDrag={id:row.dataset.opmrow,row,ghost:gh,dx:e.clientX-b.left,dy:e.clientY-b.top,target:null,moved:false};
+  try{ g.setPointerCapture(e.pointerId); }catch(_){}
+},true);
+document.addEventListener("pointermove",e=>{
+  const d=opmDrag; if(!d) return;
+  e.preventDefault(); d.moved=true;
+  d.ghost.style.left=(e.clientX-d.dx)+"px";
+  d.ghost.style.top=(e.clientY-d.dy)+"px";
+  /* نزدیک لبه‌ها خود صفحه می‌لغزد تا بشود به روزهای دورتر هم رسید. */
+  const h=window.innerHeight;
+  if(e.clientY<90) window.scrollBy(0,-14); else if(e.clientY>h-90) window.scrollBy(0,14);
+  d.ghost.style.visibility="hidden";
+  const el=document.elementFromPoint(e.clientX,e.clientY);
+  d.ghost.style.visibility="";
+  const td=el&&el.closest?el.closest("td[data-cell]"):null;
+  if(td!==d.target){
+    if(d.target) d.target.classList.remove("opmdrop");
+    d.target=td; if(td) td.classList.add("opmdrop");
+  }
+},{passive:false});
+document.addEventListener("pointerup",async e=>{
+  const d=opmDrag; if(!d) return;
+  const tgt=d.target, moved=d.moved; opmDragEnd();
+  if(!moved||!tgt) return;
+  const [date,shift]=String(tgt.dataset.cell||"").split("|");
+  if(date) await opmMove(d.id,date,shift||"");
+});
+document.addEventListener("pointercancel",()=>{ opmDragEnd(); });
+
 async function opmCellSave(date,shift,id){
   /* شیفت از خود جعبه خوانده می‌شود، نه از خانه‌ای که کلیک شده، تا بشود
      ثبتِ افتاده در شیفت اشتباه را جابه‌جا کرد. */
@@ -8802,6 +8876,7 @@ async function opmCellSave(date,shift,id){
 
 function opmBody(D,ym){
   const na='<span class="m">ثبت نشده</span>';
+  const QD=sumBy(D.rows,r=>+r.queued||0);
   const R=D.rows.filter(r=>r.shifts||r.msg||r.rep||r.iss);
   const F=opmFacts(D);
   /* مغایرت ماه: تفاوت تولیدِ ثبت‌شده‌ی کل کارخانه با جمع ثبت‌های اوپراتورها.
@@ -8854,7 +8929,7 @@ function opmBody(D,ym){
     «تن» جمع تنِ ثبت‌شده، و هرجا نبوده از مترمکعب ضرب در ${fa(M3_TON)}.
     «تعمیر» و «عیب اعلامی» شمار رکوردهای گزارش کار اوپراتور.
     «گزارش‌دهی» یعنی از پیام‌های فرستاده‌شده چند تا به رکورد تبدیل شده؛
-    «معطل» یعنی هنوز خوانده نشده. پیامی که خوانده شد ولی رکوردی نداشت
+    «معطل» یعنی پیام وارد اپ شده ولی زیر حد اطمینان مانده و در «صف تأیید» تب پیامک‌ها منتظر تأیید است. پیامی که خوانده شد ولی رکوردی نداشت
     (سلام، درخواست حقوق، پرسش شخصی) نه معطل است و نه ایرادی دارد.</div>
    ${D.attAny?"":`<div class="note">فایل حضور و غیاب این ماه وارد نشده، پس ستون غیرحاضر نیامده.</div>`}
   </div>
@@ -8877,6 +8952,8 @@ function opmBody(D,ym){
 
   ${F.length?`<div class="card"><h3>نکته‌ها</h3>
     ${F.map(x=>`<div class="item"><div class="t">${esc(x)}</div></div>`).join("")}
+    ${QD?`<div class="row" style="margin-top:6px"><button class="ghost" id="opmQ">رفتن به صف تأیید (${fa(QD)} پیام)</button></div>
+     <div class="note">این پیام‌ها وارد اپ شده‌اند و در گوشی «جدید» نیستند، پس دکمه‌ی خواندن پیام می‌گوید پیام تازه‌ای نیست. تا وقتی در صف تأیید تأیید نشوند، تولیدشان در هیچ عددی نمی‌آید.</div>`:""}
     <div class="note">این موارد از همین عددهای بالا درمی‌آیند، نه از تحلیل متن پیام‌ها.</div>
    </div>`:""}
 
@@ -8917,17 +8994,26 @@ function opmCal(ym){
   const DAYS=only?G.days.filter(d=>d.miss):G.days;
   const srcTag=r=>r.src==="manual"?'<span class="tag">دستی</span>'
     :r.src==="sms-fix"?'<span class="tag">اصلاح‌شده</span>':"";
+  /* دو ثبت با یک متراژ و یک اوپراتور در یک شیفت، تقریباً همیشه یک پیامکِ
+     دوبار خوانده‌شده است. حذف نمی‌شود — فقط نشان می‌خورد تا آدم ببیند و
+     خودش تصمیم بگیرد؛ گاهی واقعاً دو بچینگ با عدد یکسان بوده. */
+  const dupMark=rows=>{ const seen={}, d={};
+    for(const r of rows){ const k=(r.contactId||"")+"|"+(+r.volume||0);
+      if(seen[k]) d[r.id]=true; else seen[k]=true; }
+    return d; };
   /* ثبت موجود پیش از این هم قابل اصلاح بود ولی هیچ نشانه‌ای نداشت و کسی
      نمی‌فهمید می‌شود رویش زد؛ حالا قلم و قاب دارد. */
-  const row=r=>w
-    ? `<div class="opmed" data-ocedit="${esc(r.id)}" title="برای اصلاح متراژ یا شیفت بزن"><span class="opmpen">✎</span><b>${fa(r.volume)}</b> <span class="m">${esc(cName(r.contactId)||"؟")}</span>${srcTag(r)}</div>`
+  const row=(r,dup)=>w
+    ? `<div class="opmed${dup&&dup[r.id]?" opmdup":""}" data-opmrow="${esc(r.id)}"><span class="opmgrip" title="بکش و در شیفت یا روز دیگر رها کن">⠿</span><button type="button" class="opmhit" data-ocedit="${esc(r.id)}" title="برای اصلاح بزن"><span class="opmpen">✎</span><b>${fa(r.volume)}</b> <span class="m">${esc(cName(r.contactId)||"؟")}</span>${srcTag(r)}${dup&&dup[r.id]?'<span class="tag warn">تکراری؟</span>':""}</button></div>`
     : `<div><b>${fa(r.volume)}</b> <span class="m">${esc(cName(r.contactId)||"؟")}</span>${srcTag(r)}</div>`;
   const cell=(d,c)=>{
+    const dz=` data-cell="${esc(d.date)}|${esc(c.sh)}"`;
     if(!c.rows.length)
-      return `<td style="text-align:center">${w
+      return `<td${dz} style="text-align:center">${w
         ?`<button class="ghost" data-ocadd="${esc(d.date)}|${esc(c.sh)}" style="padding:2px 8px">ثبت</button>`
         :'<span style="color:var(--warn)">—</span>'}</td>`;
-    return `<td>${c.rows.map(row).join("")}${w
+    const dup=dupMark(c.rows);
+    return `<td${dz}>${c.rows.map(r=>row(r,dup)).join("")}${w
       ?`<button class="linkbtn" data-ocadd="${esc(d.date)}|${esc(c.sh)}" style="margin-top:3px">+ ثبت دیگر</button>`:""}</td>`;
   };
   return `<div class="card"><h3>روزهای ماه</h3>
@@ -8937,7 +9023,7 @@ function opmCal(ym){
      <tr><th>تاریخ</th>${G.shifts.map(x=>`<th>شیفت ${esc(x)}</th>`).join("")}${G.othAny?"<th>بدون شیفت</th>":""}</tr>
      ${DAYS.map(d=>`<tr${d.miss===G.shifts.length?' style="background:var(--surface2)"':""}>
        <td>${tdJs(d.date)}</td>${d.cells.map(c=>cell(d,c)).join("")}${G.othAny
-         ?`<td>${d.oth.length?d.oth.map(row).join(""):'<span class="m">—</span>'}</td>`:""}</tr>`).join("")}
+         ?`<td data-cell="${esc(d.date)}|">${d.oth.length?d.oth.map(r=>row(r,dupMark(d.oth))).join(""):'<span class="m">—</span>'}</td>`:""}</tr>`).join("")}
     </table></div>
     ${only&&!DAYS.length?`<div class="note" style="color:var(--ok)">هیچ شیفتی بدون ثبت نمانده.</div>`:""}
     <div class="row" style="flex-wrap:wrap;gap:6px">
@@ -8947,7 +9033,7 @@ function opmCal(ym){
       ${G.other?`<span class="tag">${fa(G.other)} سایر</span>`:""}
       ${miss?`<span class="tag" style="color:var(--warn)">${fa(miss)} شیفت بدون ثبت</span>`:""}
     </div>
-    <div class="note">${w?"روی خانه‌ی خالی «ثبت» بزن تا دستی پر شود، و روی ثبتِ نشان‌دار با ✎ بزن تا متراژ، اوپراتور، دستگاه یا شیفتش را اصلاح کنی یا حذفش کنی. اگر یک شیفت چند ثبت دارد، «+ ثبت دیگر» را بزن. ":""}
+    <div class="note">${w?"روی خانه‌ی خالی «ثبت» بزن تا دستی پر شود، و روی خود ثبت بزن تا متراژ، اوپراتور، دستگاه یا شیفتش را اصلاح کنی یا حذفش کنی. برای جابه‌جا کردن یک ثبت بین شیفت روز و شب یا بین روزها، از دستگیره‌ی ⠿ بگیر و در خانه‌ی مقصد رها کن. اگر یک شیفت چند ثبت دارد، «+ ثبت دیگر» را بزن. ثبتی که «تکراری؟» خورده، متراژ و اوپراتورش با ثبت دیگری در همان شیفت یکی است — معمولاً یک پیامک دوبار خوانده شده؛ خودت ببین و اگر اضافی بود حذفش کن. ":""}
      روزهای آینده نیامده‌اند. ثبت‌های دستی و اصلاح‌شده نشان‌دار می‌مانند تا در گزارش معلوم باشد
      چه بخشی از ماه با دست کامل شده.</div>`
     :`<div class="note">برای این ماه روزی نیست.</div>`}
@@ -10566,6 +10652,7 @@ document.addEventListener("click",async e=>{
     if(r&&confirm("این ثبت حذف شود؟")){ await del("opprod",r.id);
       try{ await syncProdDay(r.date); }catch(e){} modalClose(); render(); } return; }
   if(b.id==="opmOut"){ await opmShare(); return; }
+  if(b.id==="opmQ"){ goTab("sms"); return; }
   if(b.dataset.hvsh){ LS.set("hvShift",b.dataset.hvsh); render(); return; }
   if(b.dataset.hvnew||b.dataset.hvedit){ hvCompose(LS.get("hvDate",todayISO()),LS.get("hvShift",hvShifts()[0])); return; }
   if(b.id==="hvAdd"){ const H=window.__hv; if(H){ H.items.push({id:uid(),src:"",kind:"other",
