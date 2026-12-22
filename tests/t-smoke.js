@@ -17,13 +17,15 @@ for(const t of tabs){
   if(r!=="ok"||errs.length>before) bad.push(t+" ("+(r!=="ok"?r:errs[errs.length-1].slice(0,70))+")");
 }
 ok(bad.length===0,"همه تب‌ها بدون خطا باز شدند"+(bad.length?": "+bad.join(" | "):""));
-console.log("\nکارت تفکیک واحدها در تنظیمات");
+console.log("\nتنظیمات بعد از خلوت‌سازی");
 await p.evaluate(()=>goTab("set",false)); await p.waitForTimeout(300);
 const txt=await p.evaluate(()=>document.body.innerText);
-ok(/تفکیک واحدها/.test(txt),"کارت «تفکیک واحدها» در تنظیمات نشان داده شد");
-ok(/رکورد مهرخورده|مهاجرت واحدها هنوز/.test(txt),"آمار یا پیام وضعیت مهاجرت نوشته شد");
-const btn=await p.evaluate(()=>!!document.getElementById("domRun"));
-ok(btn,"دکمه اجرای مهاجرت موجود است");
+/* کارت «تفکیک واحدها» و سیاهه‌ی موارد مشکوکش به خواست کاربر حذف شد؛
+   خودِ مهاجرت واحدها سر جایش است و خودکار اجرا می‌شود. */
+ok(!/تفکیک واحدها|موارد مشکوک واحد/.test(txt),"سیاهه‌ی سلامت داده از تنظیمات برداشته شد");
+ok(!/داده نمونه|گزارش راه‌اندازی|وضعیت فنی دستگاه|بخش‌های برنامه/.test(txt),"کارت‌های عیب‌یابی و داده نمونه برداشته شد");
+const mig=await p.evaluate(()=>typeof domMigrate==="function"&&typeof domOfMach==="function");
+ok(mig,"مهاجرت واحدها همچنان در کد هست");
 console.log("\nزیربخش‌های گزارش");
 const subs=await p.evaluate(()=>{ try{ return (typeof REPS!=="undefined")?REPS.length:(typeof RSUB!=="undefined"?RSUB.length:-1); }catch(e){ return -1; } });
 console.log("  • تعداد زیربخش گزارش:",subs);
