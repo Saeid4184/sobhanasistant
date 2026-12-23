@@ -1377,7 +1377,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.5.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.6.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -8657,23 +8657,91 @@ function opRescan(ym){
   }
   return out;
 }
-function opRescanBox(ym){
-  const L=opRescan(ym);
+function opRescanBox(ym,pre){
+  const L=pre||opRescan(ym);
   window.__rescan={ym,L};
   if(!L.length) return showModal(`<h3 style="margin:0 0 8px">بازبینی پیامک‌های ${esc(ymLabel(ym))}</h3>
-    <div class="note">همه‌ی رکوردهای ساخته‌شده از پیامک با خوانش امروز یکی‌اند؛ چیزی برای اصلاح نیست.</div>
-    <div class="row" style="margin-top:10px"><button class="ghost" data-jdclose="1">بستن</button></div>`);
+    <div class="note">همه‌ی رکوردهای ساخته‌شده از پیامک با خوانش امروز یکی‌اند؛ چیزی برای اصلاح نیست.
+     اگر باز هم عددی مشکوک است، متن پیام‌ها را به دستیار بده.</div>
+    <div class="row" style="margin-top:10px"><button class="ghost" id="rsAI">بازبینی با دستیار</button>
+     <button class="ghost" data-jdclose="1">بستن</button></div>`);
   showModal(`<h3 style="margin:0 0 8px">بازبینی پیامک‌های ${esc(ymLabel(ym))}</h3>
    <div class="note">${fa(L.filter(z=>z.kind==="drop").length)} رکورد اضافی و ${fa(L.filter(z=>z.kind==="fix").length)} رکورد ناهماهنگ پیدا شد.
     ثبت دستی و اصلاح‌شده بررسی نشده‌اند، چون عددشان را خودت تأیید کرده‌ای.</div>
    <div style="max-height:46vh;overflow:auto;margin-top:8px">
     <table class="tbl"><tr><th>تاریخ</th><th>شیفت</th><th>الان</th><th>پس از اصلاح</th><th>چرا</th></tr>
-    ${L.map(z=>`<tr><td>${tdJs(z.r.date)}</td><td>${esc(z.r.shift||"—")}</td>
+    ${L.map(z=>`<tr${z.ai?' style="background:var(--surface2)"':""}><td>${tdJs(z.r.date)}</td><td>${esc(z.r.shift||"—")}</td>
       <td>${fa(z.was)}</td><td>${z.kind==="drop"?'<b>حذف</b>':fa(z.now)}</td>
       <td class="m">${esc(z.why)}</td></tr>`).join("")}</table></div>
    <div class="row" style="margin-top:10px"><button class="primary" id="rsAll">اعمال همه</button>
+    <button class="ghost" id="rsAI">بازبینی با دستیار</button>
     <button class="ghost" data-jdclose="1">بستن</button></div>`);
 }
+/* بازبینی با دستیار: قاعده‌ها متن را نحوی می‌خوانند و بعضی پیام‌ها
+   این‌طور خوانده نمی‌شوند («۸۲ متر بار زدم با دستگاه c» یا جمله‌ای که
+   عدد تولید و عدد ابزار را قاطی گفته). اینجا خود متن به دستیار داده
+   می‌شود و جوابش فقط پیشنهاد است: چیزی بی‌تأیید تو ثبت نمی‌شود. */
+function opAiPrompt(L){
+  return `تو گزارش‌های پیامکی اوپراتورهای یک کارخانه‌ی بتن را می‌خوانی.
+برای هر پیام بگو تولید واقعی آن شیفت چقدر بوده است.
+
+قاعده‌های کارخانه:
+- «متراژ» یا «متر» یا «م۳» یعنی حجم بتن تولیدشده به مترمکعب. همین عدد تولید است.
+- «تناژ» یا «وزن» یعنی وزن مصالح. اگر عدد بزرگ و بی‌واحد بود (مثل ۵۰۶۲۰۰) کیلوگرم است.
+- «تعداد بارگیری» یا «تعداد ماشین» یا «تعداد سرویس» یعنی شمار تراک‌میکسرهای اعزامی.
+  این هرگز متراژ نیست.
+- اگر پیام هیچ عدد تولیدی ندارد (سلام، درخواست حقوق، گزارش خرابی) none=true بده.
+- اگر پیام صریح گفته تولیدی نبوده («بارگیری نداشتیم») none=true و zero=true بده.
+- عدد نساز. چیزی که در متن نیست را null بگذار.
+
+فقط یک آرایه‌ی JSON بده، بدون توضیح بیرون از آن:
+[{"id":"<شناسه>","m3":<عدد یا null>,"tons":<عدد تن یا null>,"loads":<عدد یا null>,"none":<true|false>,"zero":<true|false>,"why":"<حداکثر ۱۰ کلمه>"}]
+
+پیام‌ها:
+${L.map(x=>`--- id: ${x.id}\n${String(x.body||"").slice(0,700)}`).join("\n")}`;
+}
+async function opRescanAI(ym){
+  const {f,t}=bfRange(ym);
+  const mine=(S.opprod||[]).filter(x=>inR(x.date,f,t)&&String(x.id||"").startsWith("s_")&&x.src==="sms");
+  const ids=[...new Set(mine.map(r=>{ const i=String(r.id).lastIndexOf("_"); return String(r.id).slice(2,i); }))];
+  const L=ids.map(id=>(S.sms||[]).find(y=>y.id===id)).filter(Boolean);
+  if(!L.length){ alert("رکوردی از پیامک در این ماه نیست."); return []; }
+  const out=[], CH=10;
+  for(let i=0;i<L.length;i+=CH){
+    const part=L.slice(i,i+CH);
+    let txt="";
+    try{ txt=await callClaude(opAiPrompt(part),8000); }
+    catch(e){ alert("بازبینی با دستیار نیمه‌کاره ماند: "+(e.message||"خطا")
+        +"\n"+fa(i)+" پیام از "+fa(L.length)+" بررسی شده بود."); break; }
+    for(const a of (aiArr(txt)||[])){
+      const x=part.find(y=>y.id===String(a.id)); if(!x) continue;
+      const R=mine.filter(r=>String(r.id).startsWith("s_"+x.id+"_"))
+                  .sort((p,q)=>String(p.id).localeCompare(String(q.id)));
+      if(!R.length) continue;
+      const m3=a.m3==null?null:+a.m3, now=sumBy(R,r=>+r.volume||0);
+      if(a.none&&!a.zero){ for(const r of R) out.push({id:r.id,sid:x.id,kind:"drop",r,ai:1,
+        was:+r.volume||0,now:0,why:"دستیار: "+(a.why||"پیام گزارش تولید نیست")}); continue; }
+      if(m3==null||!isFinite(m3)) continue;
+      if(Math.abs(m3-now)<=0.05) continue;
+      out.push({id:R[0].id,sid:x.id,kind:"fix",r:R[0],ai:1,was:+R[0].volume||0,now:m3,
+        g:{volume:m3,tons:a.tons==null?(+R[0].tons||0):+a.tons,loads:a.loads==null?(+R[0].loads||0):+a.loads},
+        why:"دستیار: "+(a.why||"متراژ متن با رکورد فرق دارد")});
+      for(const r of R.slice(1)) out.push({id:r.id,sid:x.id,kind:"drop",r,ai:1,was:+r.volume||0,now:0,
+        why:"دستیار: این رکورد اضافیِ همان پیام است"});
+    }
+  }
+  return out;
+}
+async function opRescanAIRun(){
+  const R=window.__rescan; if(!R) return;
+  const btn=document.getElementById("rsAI"); if(btn){ btn.disabled=true; btn.textContent="در حال بررسی…"; }
+  const add=await opRescanAI(R.ym);
+  const have=new Set(R.L.map(z=>z.id));
+  R.L=R.L.concat(add.filter(z=>!have.has(z.id)));
+  opRescanBox(R.ym,R.L);
+  if(!add.length) alert("دستیار چیز تازه‌ای پیدا نکرد.");
+}
+
 async function opRescanApply(){
   const R=window.__rescan; if(!R) return;
   const days=new Set();
@@ -10383,6 +10451,7 @@ document.addEventListener("click",async e=>{
   if(b.id==="opmQ"){ goTab("sms"); return; }
   if(b.id==="opmRescan"){ opRescanBox(bfYM()); return; }
   if(b.id==="rsAll"){ await opRescanApply(); return; }
+  if(b.id==="rsAI"){ await opRescanAIRun(); return; }
   if(b.dataset.wchk){ wchkPick(b.dataset.wchk); return; }
   if(b.id==="monOut"){ const ym=LS.get("monYM","")||monYMs()[0]||lastYM(), D=monData(ym);
     const T=(h,rows)=>`<table><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
