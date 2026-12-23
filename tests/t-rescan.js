@@ -52,6 +52,28 @@ const t=(n,c)=>{ c?(ok++,console.log("  ✓ "+n)):(bad++,console.log("  ✗ "+n)
  t("تعداد بارگیری روی رکورد اصلی نشست", after.some(x=>x.id==="s_x1_0"&&x.l===22));
  t("ثبت دستی دست‌نخورده ماند", after.some(x=>x.id==="m1"&&x.v===99));
 
+
+ // رکورد صفر: فقط وقتی معنا دارد که متن گفته باشد تولیدی نبوده
+ const z=await p.evaluate(()=>{
+   const mk=t=>batchSmsParse(t,"2026-12-13",{shift:"شب"}).map(x=>({v:x.volume,txt:x.text}));
+   return {plain:mk("سلام خسته نباشید"),
+           decl:mk("سلام ۲۲ آذر شیفت شب بارگیری نداشتیم"),
+           zdecl:bZeroDecl("امروز تولید نداشتیم"), znot:bZeroDecl("سلام خسته نباشید")};
+ });
+ t("جمله‌ی «بارگیری نداشتیم» صفرِ معنادار است", z.zdecl===true);
+ t("سلام خالی اعلام صفر نیست", z.znot===false);
+
+ const zr=await p.evaluate(()=>{
+   S.contacts=[{id:"c1",name:"علیخانی",role:"اپراتور بچینگ",shift:"شب"}];
+   S.sms=[{id:"z1",contactId:"c1",date:"2026-12-14",rdate:"2026-12-14",body:"سلام خسته نباشید",status:"done"},
+          {id:"z2",contactId:"c1",date:"2026-12-14",rdate:"2026-12-14",body:"سلام ۲۳ آذر شیفت شب بارگیری نداشتیم",status:"done"}];
+   S.opprod=[{id:"s_z1_0",date:"2026-12-14",shift:"شب",contactId:"c1",volume:0,tons:0,loads:0,src:"sms"},
+             {id:"s_z2_0",date:"2026-12-14",shift:"شب",contactId:"c1",volume:0,tons:0,loads:0,src:"sms"}];
+   return opRescan("1405/09").map(x=>({id:x.id,kind:x.kind,why:x.why}));
+ });
+ t("رکورد صفرِ بی‌دلیل برای حذف علامت خورد", zr.some(x=>x.id==="s_z1_0"&&x.kind==="drop"));
+ t("رکورد صفرِ «نداشتیم» دست‌نخورده ماند", !zr.some(x=>x.id==="s_z2_0"));
+
  await b.close();
  console.log(`\n==== نتیجه: ${ok} موفق، ${bad} ناموفق ====`);
  process.exit(bad?1:0);
