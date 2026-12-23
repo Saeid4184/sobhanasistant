@@ -15,7 +15,8 @@ const ic=await p.evaluate(()=>({v:APP_BUILD,n:Object.keys(JOBI).length,
   fb:/nf/.test(jobIc("هیچ‌کدام")),
   noEmoji:WASH_JOBS.every(j=>!/[\u{1F300}-\u{1FAFF}]/u.test(j[2])),
   kb:Math.round(Object.values(JOBI).join("").length/1024)}));
-ok(ic.v==="1.9.2","نسخه ۱.۹.۲");
+/* نسخه‌ی ثابت با هر انتشار می‌شکست؛ یکی بودن نسخه‌ها کار t-version است. */
+ok(/^\d+\.\d+\.\d+$/.test(ic.v),"نسخه قالب درست دارد");
 ok(ic.n===11&&ic.img,"یازده آیکن تصویری کاربر، جاسازی‌شده در خود فایل ("+ic.kb+" کیلوبایت)");
 ok(ic.noEmoji,"ایموجی‌ها از دکمه‌های کار برداشته شد");
 ok(ic.fb,"آیکن ناشناس جای خالی می‌گذارد، نه خطا");

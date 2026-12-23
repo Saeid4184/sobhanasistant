@@ -15,7 +15,8 @@ const c1=await p.evaluate(()=>({v:APP_BUILD,ex:!!SK.idump,n:DUMP_ITEMS.length,
   der:typeof DERIVE.idump==="function", ord:SK_ORDER.includes("idump"),
   noMix:!DUMP_ITEMS.some(x=>/پره‌ها|رولیک‌ها|پمپ مادر|دیگ/.test(x)),
   hasDump:DUMP_ITEMS.some(x=>/کمپرس/.test(x))&&DUMP_ITEMS.some(x=>/کینگ‌پین/.test(x))}));
-ok(c1.v==="1.9.2","نسخه ۱.۹.۲");
+/* نسخه‌ی ثابت با هر انتشار می‌شکست؛ یکی بودن نسخه‌ها کار t-version است. */
+ok(/^\d+\.\d+\.\d+$/.test(c1.v),"نسخه قالب درست دارد");
 ok(c1.ex&&c1.week&&c1.ord,"فرم هست، هفتگی است و در فهرست روزانه آمده");
 ok(c1.n>=18,"اقلام چک‌لیست: "+c1.n+" مورد");
 ok(c1.noMix,"اقلام مخصوص میکسر (پره، رولیک، پمپ مادر) داخلش نیست");

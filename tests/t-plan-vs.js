@@ -84,7 +84,8 @@ const N=await p.evaluate(async()=>{ const T=addDays(todayISO(),-3);
 ok(N.late===null&&N.dM3===null&&N.pumpOk===null,"سفارش بدون ساعت و متراژ، صفر نشد — خالی ماند");
 
 const V=await p.evaluate(()=>APP_BUILD);
-ok(V==="1.9.2","نسخه ۱.۹.۲");
+/* نسخه‌ی ثابت با هر انتشار می‌شکست؛ یکی بودن نسخه‌ها کار t-version است. */
+ok(/^\d+\.\d+\.\d+$/.test(V),"نسخه قالب درست دارد");
 ok(errs.length===0,"بدون خطا"+(errs.length?": "+errs[0].slice(0,140):""));
 console.log("\n==== نتیجه: "+pass+" موفق، "+fail+" ناموفق ====");
 await b.close(); process.exit(fail?1:0);
