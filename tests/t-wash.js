@@ -13,7 +13,8 @@ console.log("\nساختار");
 const st=await p.evaluate(()=>({v:APP_BUILD,jobs:WASH_JOBS.map(j=>j[1]),
   role:UROLES.wash.n, forms:UROLES.wash.forms, sk:!!SK.wsh,
   cols:SK.wsh?SK.wsh.cols.map(c=>c.k):[]}));
-ok(st.v==="1.9.2","نسخه ۱.۹.۲");
+/* نسخه‌ی ثابت با هر انتشار می‌شکست؛ یکی بودن نسخه‌ها کار t-version است. */
+ok(/^\d+\.\d+\.\d+$/.test(st.v),"نسخه قالب درست دارد");
 ok(st.jobs.join("، ")==="کندن بتن دیگ میکسر، نظافت و شست‌وشوی ماشین، شست‌وشو با جوهر نمک، نظافت داخل ماشین","چهار کار با عنوان برگه‌ی کاربر");
 ok(st.sk&&st.cols.join()==="m,drum,wash,acid,cab","کلیدهای داده دست‌نخورده ماندند تا برگه‌های قبلی معتبر بمانند");
 ok(st.role==="متصدی کارواش"&&st.forms.includes("wsh"),"نقش «متصدی کارواش» به فرم تازه وصل شد");

@@ -1377,7 +1377,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.4.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.5.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -3995,6 +3995,9 @@ function repKind(x){
   const mc=x.search(CAUSE_RE);
   return (mc>=0&&mc<mi)?"done":"issue"; }
 /* عددهایی که متراژ و تناژ نیستند: عیار، اسلامپ، شماره‌ی قطعه، شماره‌ی ردیف و مانند آن */
+/* برچسبِ شمارش پیش از عدد: «تعداد بارگیری: ۲۲»، «تعداد ماشین ۷».
+   این عدد شمار تراک‌میکسر است، نه متراژ، و نباید تولید ثبت شود. */
+const B_COUNT_PRE=/تعداد\s*(?:بارگیری|بار|ماشین|میکسر|تراک(?:\s*میکسر)?|سرویس|دستگاه)?\s*[:：=ـ\-]?\s*$/;
 const B_PRE_SKIP=/(?:عیار|اسلامپ|اسلامب|رده|کلاس|دور|فشار|دما|درجه|شماره|شمار[هۀ]|کد|پلاک|ردیف|بند|سیلو|خط|نوار|رولیک|یاتاقان|ورق|پیچ|مهره|کیسه|پاکت|گزارش|ساعت|دقیقه|تلفن|موبایل|مدل)[^\dء-ی]{0,4}$/;
 const B_POST_SKIP=/^\s*(?:عدد|تا(?![ء-ی])|درصد|٪|%|سال|نفر|نفره|ساعت|دقیقه|صبح|شب|ظهر|عصر|اسلامپ|اسلامب|عیار|کیسه|پاکت|سیلو|بند|دور|درجه|میلی|سانتی|اینچ|ردیف|بار(?![ء-ی]))/;
 const DENS_OK=[2200,2600], DENS_W=[1750,3100];
@@ -4086,6 +4089,7 @@ function bLoads(txt,skipI){ const T=[], re=/(\d+(?:[.,٫\/\-]\d+)*)/g; let m; le
     const mV=/^\s*(متراژ|متر\s*مکعب|مترمکعب|متر(?![ء-ی])|m3)/i.exec(post), mT=/^\s*(کیلوگرم|کیلو|تن(?![ء-ی])|وزن\s*کل|تناژ)/.exec(post);
     const r=preV?"v":preT?"t":mV?"v":mT?"t":"b", kg=/^\s*(?:کیلوگرم|کیلو)/.test(post);
     used=re.lastIndex+((r==="v"&&mV&&!preV)?mV[0].length:(r==="t"&&mT&&!preT)?mT[0].length:0);
+    if(B_COUNT_PRE.test(pre)) continue;        // «تعداد بارگیری: ۲۲» — شمار است، نه متراژ
     if(r==="b"){
       if(B_POST_SKIP.test(post)) continue;                                          // «۳عدد»، «سه تا»، «اسلامپ ۶»
       if(B_PRE_SKIP.test(pre)) continue;                                            // «عیار ۴۸۵»، «ردیف ۲»
@@ -4169,7 +4173,11 @@ function repSplit(x){
    «۲۲ سرویس بارگیری». عددهای متراژ و تناژ عمداً گرفته نمی‌شوند. */
 function bLoadCount(t){
   const s0=String(t||"");
-  let m=/(?:تعداد|تعداد\s*بارگیری)\s*(\d{1,3})\s*(?:ماشین|میکسر|بار|سرویس|دستگاه)/.exec(s0);
+  /* قالب خود برنامه نامِ شمارش را پیش از عدد می‌گذارد: «تعداد بارگیری: ۲۲».
+     پیش از این فقط حالت «تعداد ۲۲ ماشین» خوانده می‌شد، پس عدد قالبِ رسمی
+     شمرده نمی‌شد و به‌جایش به‌عنوان متراژ ثبت می‌شد. */
+  let m=/تعداد\s*(?:بارگیری|بار|ماشین|میکسر|تراک(?:\s*میکسر)?|سرویس|دستگاه)\s*[:：=ـ\-]?\s*(\d{1,3})(?![\d.,٫\/])/.exec(s0);
+  if(!m) m=/(?:تعداد|تعداد\s*بارگیری)\s*(\d{1,3})\s*(?:ماشین|میکسر|بار|سرویس|دستگاه)/.exec(s0);
   if(!m) m=/(\d{1,3})\s*(?:ماشین|میکسر|سرویس)\s*(?:را\s*)?(?:بارگیری|بار\s*زد|پر\s*شد)/.exec(s0);
   if(!m) m=/بارگیری[^\n\d]{0,20}تعداد\s*(\d{1,3})/.exec(s0);
   if(!m) return 0;
@@ -8605,6 +8613,66 @@ function opmHist(old,n,keys){
   return n;
 }
 
+/* ---------- بازبینی پیامک‌های ماه ----------
+   رکوردهایی که از پیامک ساخته شده‌اند با قاعده‌ی امروزِ پارسر دوباره خوانده
+   می‌شوند و اختلاف‌ها فهرست می‌شود. ثبت دستی و اصلاح‌شده دست نمی‌خورد: آن
+   عددها را آدم تأیید کرده و بازخوانی حق بازنویسی‌شان را ندارد. */
+function opRescan(ym){
+  const {f,t}=bfRange(ym), out=[];
+  const inMonth=x=>inR(x.date,f,t);
+  const mine=(S.opprod||[]).filter(x=>inMonth(x)&&String(x.id||"").startsWith("s_")&&x.src==="sms");
+  const bySms={};
+  for(const r of mine){ const i=String(r.id).lastIndexOf("_"), sid=String(r.id).slice(2,i);
+    (bySms[sid]=bySms[sid]||[]).push(r); }
+  for(const sid of Object.keys(bySms)){
+    const x=(S.sms||[]).find(y=>y.id===sid);
+    if(!x){ continue; }                       // پیام پاک شده: رکوردش را دست نمی‌زنیم
+    let segs=[]; try{ segs=bParse(x)||[]; }catch(e){ continue; }
+    for(const r of bySms[sid]){
+      const i=+String(r.id).slice(String(r.id).lastIndexOf("_")+1);
+      const g=segs[i];
+      if(!g||(!(+g.volume>0)&&(g.reps||[]).length)){
+        if(+r.volume>0||+r.tons>0) out.push({id:r.id,sid,kind:"drop",r,was:+r.volume||0,now:0,
+          why:"این عدد در متن، متراژ نبود (مثل «تعداد بارگیری»)"});
+        continue; }
+      const nv=+g.volume||0, nt=+g.tons||0, nl=+g.loads||0;
+      if(Math.abs(nv-(+r.volume||0))>0.05||Math.abs(nt-(+r.tons||0))>0.05||nl!==(+r.loads||0))
+        out.push({id:r.id,sid,kind:"fix",r,g,was:+r.volume||0,now:nv,
+          why:nv===(+r.volume||0)?"تعداد بارگیری یا تناژ جا افتاده بود":"متراژ با خوانش تازه فرق دارد"});
+    }
+  }
+  return out;
+}
+function opRescanBox(ym){
+  const L=opRescan(ym);
+  window.__rescan={ym,L};
+  if(!L.length) return showModal(`<h3 style="margin:0 0 8px">بازبینی پیامک‌های ${esc(ymLabel(ym))}</h3>
+    <div class="note">همه‌ی رکوردهای ساخته‌شده از پیامک با خوانش امروز یکی‌اند؛ چیزی برای اصلاح نیست.</div>
+    <div class="row" style="margin-top:10px"><button class="ghost" data-jdclose="1">بستن</button></div>`);
+  showModal(`<h3 style="margin:0 0 8px">بازبینی پیامک‌های ${esc(ymLabel(ym))}</h3>
+   <div class="note">${fa(L.filter(z=>z.kind==="drop").length)} رکورد اضافی و ${fa(L.filter(z=>z.kind==="fix").length)} رکورد ناهماهنگ پیدا شد.
+    ثبت دستی و اصلاح‌شده بررسی نشده‌اند، چون عددشان را خودت تأیید کرده‌ای.</div>
+   <div style="max-height:46vh;overflow:auto;margin-top:8px">
+    <table class="tbl"><tr><th>تاریخ</th><th>شیفت</th><th>الان</th><th>پس از اصلاح</th><th>چرا</th></tr>
+    ${L.map(z=>`<tr><td>${tdJs(z.r.date)}</td><td>${esc(z.r.shift||"—")}</td>
+      <td>${fa(z.was)}</td><td>${z.kind==="drop"?'<b>حذف</b>':fa(z.now)}</td>
+      <td class="m">${esc(z.why)}</td></tr>`).join("")}</table></div>
+   <div class="row" style="margin-top:10px"><button class="primary" id="rsAll">اعمال همه</button>
+    <button class="ghost" data-jdclose="1">بستن</button></div>`);
+}
+async function opRescanApply(){
+  const R=window.__rescan; if(!R) return;
+  const days=new Set();
+  for(const z of R.L){
+    days.add(z.r.date);
+    if(z.kind==="drop"){ await del("opprod",z.id); continue; }
+    await save("opprod",Object.assign({},z.r,{volume:+z.g.volume||0,tons:+z.g.tons||0,
+      loads:+z.g.loads||0,src:"sms",at:Date.now()})); }
+  for(const d of days){ try{ await syncProdDay(d); }catch(e){} }
+  window.__rescan=null; modalClose(); render();
+  alert("بازبینی اعمال شد: "+fa(R.L.length)+" رکورد.");
+}
+
 async function opmCellSave(date,shift,id){
   /* شیفت از خود جعبه خوانده می‌شود، نه از خانه‌ای که کلیک شده، تا بشود
      ثبتِ افتاده در شیفت اشتباه را جابه‌جا کرد. */
@@ -8801,7 +8869,8 @@ function vOpMon(){
   return `
   <div class="card"><h3>ماه گزارش</h3>
    <div class="chips">${bfMonths(14).map(y=>`<button class="chip ${y===ym?"on":""}" data-bfym="${esc(y)}">${ymLabel(y)}</button>`).join("")}</div>
-   <div class="row" style="margin-top:8px"><button class="primary" id="opmOut">خروجی برای ارائه به مدیریت</button></div>
+   <div class="row" style="margin-top:8px"><button class="primary" id="opmOut">خروجی برای ارائه به مدیریت</button>
+    <button class="ghost" id="opmRescan">بازبینی پیامک‌های این ماه</button></div>
    <div class="note">دامنه: اوپراتورهای بچینگ. خروجی یک فایل است که می‌شود چاپ کرد یا فرستاد.</div></div>
   ${opmCal(ym)}
   ${opmBody(D,ym)}
@@ -10298,6 +10367,8 @@ document.addEventListener("click",async e=>{
       try{ await syncProdDay(r.date); }catch(e){} modalClose(); render(); } return; }
   if(b.id==="opmOut"){ await opmShare(); return; }
   if(b.id==="opmQ"){ goTab("sms"); return; }
+  if(b.id==="opmRescan"){ opRescanBox(bfYM()); return; }
+  if(b.id==="rsAll"){ await opRescanApply(); return; }
   if(b.dataset.wchk){ wchkPick(b.dataset.wchk); return; }
   if(b.id==="monOut"){ const ym=LS.get("monYM","")||monYMs()[0]||lastYM(), D=monData(ym);
     const T=(h,rows)=>`<table><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;

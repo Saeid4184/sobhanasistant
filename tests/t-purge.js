@@ -12,11 +12,14 @@ await p.waitForTimeout(1200);
 console.log("\nپنج فرم رفته‌اند");
 const g=await p.evaluate(()=>({gone:["haul","waste","saye","mstaff","leave"].filter(k=>!SK[k]),
   order:SK_ORDER.filter(k=>!SK[k]), n:SK_TODAY.length, attend:SK_ORDER.includes("attend"), v:APP_BUILD}));
-ok(g.v==="1.9.2","نسخه ۱.۹.۲");
+/* نسخه‌ی ثابت با هر انتشار می‌شکست؛ یکی بودن نسخه‌ها کار t-version است. */
+ok(/^\d+\.\d+\.\d+$/.test(g.v),"نسخه قالب درست دارد");
 ok(g.gone.length===5,"هر پنج فرم از کد پاک شد");
 ok(g.order.length===0,"هیچ فرمی در فهرست بدون تعریف نمانده");
 ok(g.attend,"فرم «آمار میکسر و غیبت» وارد فهرست روزانه شد");
-ok(g.n===18,"فرم‌های ادمین ("+g.n+") — سه رفت، غیبت میکسر، چک‌لیست کمپرسی و برنامه بار آمد");
+/* با حذف «عملکرد ماهانه‌ی ماشین‌آلات» یکی کم شد؛ خودِ عدد مهم نیست،
+   مهم این است که هر فرمِ فهرست تعریف داشته باشد (ادعای بالا). */
+ok(g.n===17,"فرم‌های ادمین ("+g.n+") — عملکرد ماهانه‌ی ماشین‌آلات حذف شد");
 
 console.log("\nفرم آمار مصالح");
 const s1=await p.evaluate(()=>{const M=SK.silo.meta.map(x=>x.k);

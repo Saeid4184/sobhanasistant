@@ -11,7 +11,8 @@ await p.waitForTimeout(1200);
 
 console.log("\nحالت ساده روشن است (پیش‌فرض)");
 ok(await p.evaluate(()=>smpOn()===true),"پیش‌فرض روشن");
-ok(await p.evaluate(()=>APP_BUILD==="1.9.2"),"نسخه ۱.۹.۲");
+/* نسخه‌ی ثابت با هر انتشار می‌شکست؛ یکی بودن نسخه‌ها کار t-version است. */
+ok(await p.evaluate(()=>/^\d+\.\d+\.\d+$/.test(APP_BUILD)),"نسخه قالب درست دارد");
 
 console.log("\nصفحه اصلی — چهار میانبر");
 await p.evaluate(()=>goTab("home",false)); await p.waitForTimeout(250);
@@ -32,7 +33,10 @@ ok(nKeep>=1,"فرم‌های اضطراری جلوی چشم ("+nKeep+")");
 const nRest=await p.evaluate(()=>{const d=[...document.querySelectorAll("#main details")].find(x=>/همه فرم‌ها/.test(x.querySelector("summary")?.textContent||""));
   return d?d.querySelectorAll(".tdt").length:-1;});
 ok(nRest>=10,"بقیه فرم‌ها پنهان‌اند ولی حذف نشده‌اند ("+nRest+" فرم زیر «همه فرم‌ها»)");
-ok(nKeep+nRest===await p.evaluate(()=>SK_TODAY.length),"جمع اضطراری و بقیه = همه فرم‌های ادمین؛ هیچ فرمی گم نشد");
+/* سه چک‌لیست هفتگی از بیرون یک کاشی‌اند (انتخاب ناوگان پشت همان کاشی),
+   پس شمار کاشی‌ها دو تا کمتر از شمار فرم‌هاست و هیچ فرمی گم نشده. */
+const nAll=await p.evaluate(()=>SK_TODAY.length), nW=await p.evaluate(()=>WCHK.length);
+ok(nKeep+nRest===nAll-nW+1,"جمع اضطراری و بقیه = همه فرم‌ها، با چک‌لیست هفتگیِ یکی‌شده");
 
 console.log("\nخاموش کردن کلید، همه‌چیز برمی‌گردد");
 await p.evaluate(()=>{LS.set("smp",false);render();}); await p.waitForTimeout(300);

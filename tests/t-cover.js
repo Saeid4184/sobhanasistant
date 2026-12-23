@@ -45,7 +45,7 @@ const t=(n,c)=>{ c?(ok++,console.log("  ✓ "+n)):(bad++,console.log("  ✗ "+n)
  t("پوشش ۶۰٪ شد (شد "+r.cover+")", r.cover===60);
 
  console.log("");
- const pend=r.facts.filter(x=>/هنوز خوانده نشده/.test(x));
+ const pend=r.facts.filter(x=>/در «صف تأیید» مانده/.test(x));
  t("نکته فقط پیام‌های معطل را می‌گوید", pend.length===1&&/۲ پیام/.test(pend[0]));
  t("ادعای غلط «تبدیل نشده» دیگر ساخته نمی‌شود",
    !r.facts.some(x=>/به رکورد تبدیل نشده/.test(x)));
