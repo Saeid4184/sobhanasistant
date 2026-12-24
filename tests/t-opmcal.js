@@ -133,6 +133,31 @@ const t=(n,c)=>{ c?(ok++,console.log("  ✓ "+n)):(bad++,console.log("  ✗ "+n)
    !!au.vol&&String(au.vol.a)==="100"&&String(au.vol.b)==="150");
  t("جابه‌جایی تاریخ هم در سابقه ثبت شد", !!au.dt);
 
+
+ // متن کامل پیام و تاریخ، داخل همان جعبه‌ی اصلاح
+ const box2=await p.evaluate(()=>{
+   S.contacts=[{id:"c1",name:"طاهری",role:"اپراتور بچینگ"}];
+   S.sms=[{id:"q1",contactId:"c1",date:"2026-11-27",body:"ششم اذر ماه178متر بار بتناژ 433400 با دستگاه b"}];
+   S.opprod=[{id:"s_q1_0",date:"2026-11-28",shift:"روز",contactId:"c1",machineId:"b1",volume:178,tons:433.4,src:"sms"}];
+   opmCellBox("2026-11-28","روز","s_q1_0");
+   const h=document.getElementById("modal").innerHTML;
+   return {txt:/ششم اذر ماه178متر/.test(h), copy:/id="ocCopy"/.test(h),
+     dateIn:!!document.getElementById("ocD"), val:(document.getElementById("ocD")||{}).value};
+ });
+ t("متن کامل پیام در جعبه‌ی اصلاح می‌آید", box2.txt);
+ t("دکمه‌ی کپی متن هست", box2.copy);
+ t("فیلد تاریخ هست و پر است ("+box2.val+")", box2.dateIn&&/^[\d\u06F0-\u06F9]{4}/.test(box2.val||""));
+
+ const moved2=await p.evaluate(async()=>{
+   document.getElementById("ocD").value="1405/09/06";
+   document.getElementById("ocV").value="178";
+   await opmCellSave("2026-11-28","روز","s_q1_0");
+   const r=S.opprod.find(x=>x.id==="s_q1_0");
+   return {d:r.date,v:r.volume};
+ });
+ t("اصلاح تاریخ از همان جعبه کار می‌کند (شد "+moved2.d+")", moved2.d==="2026-11-27");
+ t("متراژ دست‌نخورده ماند", moved2.v===178);
+
  await b.close();
  console.log(`\n==== نتیجه: ${ok} موفق، ${bad} ناموفق ====`);
  process.exit(bad?1:0);

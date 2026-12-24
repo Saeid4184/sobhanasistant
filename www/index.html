@@ -392,6 +392,18 @@ details.item>summary{font-size:14px}
 .opmhit{flex:1;min-width:0;background:none;border:none;color:inherit;font:inherit;text-align:start;padding:2px;cursor:pointer}
 .opmgrip{touch-action:none;cursor:grab;color:var(--muted);font-size:13px;padding:3px 2px;user-select:none}
 .opmpen{color:var(--brand);font-size:11px;margin-inline-end:4px}
+/* بدون بازخورد لمسی، آدم نمی‌فهمد زدنش گرفته یا نه؛ مرورگر اندروید هم
+   هایلایت پیش‌فرض را دیر نشان می‌دهد، پس خودمان می‌زنیم. */
+button,.tdt,.opmed,.opmhit,.linkbtn,summary,[data-tab],[data-td],[role="button"]{
+  -webkit-tap-highlight-color:transparent;
+  transition:transform .07s ease, filter .12s ease, box-shadow .12s ease}
+button:not(:disabled):active,.tdt:active,.opmed:active,.opmhit:active,
+.linkbtn:active,summary:active,[data-tab]:active,[data-td]:active{
+  transform:scale(.97); filter:brightness(1.14)}
+button:disabled{opacity:.55}
+@media (prefers-reduced-motion:reduce){
+  button,.tdt,.opmed,.opmhit,.linkbtn,summary{transition:none}
+  button:not(:disabled):active,.tdt:active,.opmed:active{transform:none;filter:brightness(1.14)}}
 .opmdup{border-color:var(--warn)}
 .tag.warn{background:transparent;border:1px solid var(--warn);color:var(--warn)}
 .opmdragging{opacity:.35}
@@ -1377,7 +1389,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.6.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.8.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -4134,7 +4146,31 @@ function pickDM(a,b,bj){ const c=[];
   c.sort((p,q)=>dist(p)-dist(q));
   return Object.assign(c[0],{sure:dist(c[1])-dist(c[0])>=10}); }
 /* تاریخ‌های داخل متن: «21 آبان»، «تاریخ 8/19»، «گزارش 7/9»، «1405.8.21»، «08/22» در ابتدای خط */
+/* روزِ نوشته‌شده با حروف: «ششم اذر ماه»، «بیستو یکم اذر»، «سی اذر ماه».
+   اوپراتورها گزارش چندروزه را این‌طور می‌نویسند و تا پیش از این هیچ‌کدام
+   تاریخ شناخته نمی‌شد، پس همه‌ی روزها روی تاریخ رسیدن پیام می‌نشست. */
+const J_ORD1={"یکم":1,"اول":1,"دوم":2,"سوم":3,"چهارم":4,"پنجم":5,"ششم":6,"شیشم":6,"هفتم":7,"هشتم":8,"نهم":9,"دهم":10,
+  /* «بیستو پنج اذر» هم نوشته می‌شود، بدون «م» آخر */
+  "یک":1,"دو":2,"سه":3,"چهار":4,"پنج":5,"شش":6,"هفت":7,"هشت":8,"نه":9,"ده":10};
+const J_ORD2={"یازدهم":11,"دوازدهم":12,"سیزدهم":13,"چهاردهم":14,"پانزدهم":15,"پونزدهم":15,
+  "شانزدهم":16,"شونزدهم":16,"هفدهم":17,"هیفدهم":17,"هجدهم":18,"هیجدهم":18,"نوزدهم":19};
+/* بلندترها اول، وگرنه «پنجم» با «پنج» خوانده می‌شود و «م» جا می‌ماند */
+const J_ORD_RE="(?:"+Object.keys(J_ORD2).concat(Object.keys(J_ORD1))
+  .sort((a,b)=>b.length-a.length).join("|")+")";
+function jWordDay(a,b,c){
+  if(c) return J_ORD2[c]!=null?J_ORD2[c]:J_ORD1[c];
+  const base=a==="سی"?30:20;
+  if(!b) return base;                        // «بیستم»، «سی ام»، «سی اذر»
+  const u=J_ORD1[b]; return u?base+u:base;   // «بیستو یکم» = ۲۱
+}
 function dateMarks(t,base){ const bj=isoToJ(base), marks=[]; let m;
+  const MO="("+J_MONTHS.flat().join("|")+")";
+  const reW=new RegExp("(?:(بیست|سی)\\s*(?:و\\s*)?("+J_ORD_RE+")?(?:\\s*ا?م)?|("+J_ORD_RE+"))"
+    +"\\s*(?:روز\\s*)?"+MO+"(?:\\s*ماه)?(?![\\u0621-\\u06CC])","g");
+  while((m=reW.exec(t))){
+    const d=jWordDay(m[1],m[2],m[3]);
+    const mo=J_MONTHS.findIndex(a=>a.includes(m[4]))+1;
+    if(d>=1&&d<=31&&mo>=1) marks.push({i:m.index,end:reW.lastIndex,d,mo,y:0,sure:true}); }
   const re=new RegExp("(\\d{1,2})\\s*(?:ام\\s*)?("+J_MONTHS.flat().join("|")+")(?![\\u0621-\\u06CC])","g");
   while((m=re.exec(t))){ const mo=J_MONTHS.findIndex(a=>a.includes(m[2]))+1; if(+m[1]>=1&&+m[1]<=31) marks.push({i:m.index,end:re.lastIndex,d:+m[1],mo,y:0,sure:true}); }
   const re2=/(^|\n)[ \t]*(?:(?:با\s*)?(?:سلام|درود|خسته\s*نباشید|سلام\s*علیکم)[\s،,.:ـ]*)?(?:(?:تاریخ|مورخ[هۀ]?|گزارش(?:\s*روز)?)[ \t]*[:：]?[ \t]*)?(?:(1[34]\d{2})[ \t]*[.\/\-][ \t]*)?(\d{1,2})[ \t]*[.\/\-][ \t]*(\d{1,2})(?![\d٫,])(?![.\/]\d)(?![ \t]*(?:متر|تن|لیتر|کیلو|m))/g;
@@ -8530,14 +8566,32 @@ function opmCellBox(date,shift,id){
    <input id="ocT" inputmode="decimal" dir="ltr" value="${r&&+r.tons?fa0(r.tons):""}">
    <label>تعداد بارگیری (اختیاری)</label>
    <input id="ocL" inputmode="numeric" dir="ltr" value="${r&&+r.loads?fa0(r.loads):""}">
+   <label>تاریخ</label>
+   <input id="ocD" dir="ltr" value="${esc(tdJs(date).replace(/[^\d۰-۹\/]/g,""))}" placeholder="۱۴۰۵/۰۹/۰۶">
    <label>توضیح</label>
    <input id="ocN" value="${r?esc(r.note||""):""}">
+   ${(()=>{ /* متن کامل پیام: بدون آن، اصلاح کردنِ یک عدد یعنی رفتن به تب
+      پیامک و پیدا کردن همان پیام. */
+     const sm=r&&String(r.id||"").startsWith("s_")
+       ?(S.sms||[]).find(y=>y.id===String(r.id).slice(2,String(r.id).lastIndexOf("_"))):null;
+     if(!sm) return "";
+     return `<details style="margin-top:8px"><summary class="m">متن کامل پیام (${esc(cName(sm.contactId)||"؟")}${sm.time?" • "+esc(sm.time):""})</summary>
+      <div style="white-space:pre-wrap;font-size:13px;max-height:34vh;overflow:auto;background:var(--surface2);border-radius:8px;padding:8px;margin-top:6px">${esc(sm.body||"")}</div>
+      <div class="row" style="margin-top:6px"><button class="ghost" id="ocCopy" data-sid="${esc(sm.id)}">کپی متن پیام</button></div></details>`; })()}
    <div class="row" style="margin-top:10px">
      <button class="primary" id="ocSave" data-d="${esc(date)}" data-sh="${esc(shift)}" data-id="${esc(id||"")}">ثبت</button>
      ${r?`<button id="ocDel" data-id="${esc(r.id)}">حذف</button>`:""}
      <button data-x="1">انصراف</button></div>`);
 }
 const fa0=v=>v==null||v===""?"":String(toEn(String(v)));
+/* «۱۴۰۵/۰۹/۰۶» یا «1405-9-6» → تاریخ میلادی؛ ورودی نامعتبر "" برمی‌گرداند */
+function jsToIso(v){
+  const p=String(toEn(String(v||""))).trim().split(/[^\d]+/).filter(Boolean).map(Number);
+  if(p.length!==3) return "";
+  const [jy,jm,jd]=p;
+  if(!(jy>1300&&jy<1500&&jm>=1&&jm<=12&&jd>=1&&jd<=31)) return "";
+  try{ return jToIso(jy,jm,jd); }catch(e){ return ""; }
+}
 
 /* جابه‌جایی ثبت بین خانه‌ها با کشیدنِ دستگیره. رویدادهای pointer استفاده
    می‌شود تا روی گوشی هم کار کند؛ کشیدن فقط از دستگیره شروع می‌شود تا
@@ -8628,15 +8682,38 @@ function opmHist(old,n,keys){
    عددها را آدم تأیید کرده و بازخوانی حق بازنویسی‌شان را ندارد. */
 function opRescan(ym){
   const {f,t}=bfRange(ym), out=[];
-  const inMonth=x=>inR(x.date,f,t);
-  const mine=(S.opprod||[]).filter(x=>inMonth(x)&&String(x.id||"").startsWith("s_")&&x.src==="sms");
+  const sidOf=r=>String(r.id).slice(2,String(r.id).lastIndexOf("_"));
+  const all=(S.opprod||[]).filter(x=>String(x.id||"").startsWith("s_")&&x.src==="sms");
+  /* پیام‌های این ماه را می‌گیریم، نه فقط رکوردهایی که تاریخشان در این ماه
+     افتاده: رکوردی که تاریخش غلط است ممکن است بیرون ماه نشسته باشد و
+     آن وقت بازبینیِ همین ماه هیچ‌وقت به آن نمی‌رسید. */
+  const sids=new Set();
+  for(const r of all) if(inR(r.date,f,t)) sids.add(sidOf(r));
+  for(const m of (S.sms||[])) if(inR(m.rdate||m.date,f,t)) sids.add(m.id);
   const bySms={};
-  for(const r of mine){ const i=String(r.id).lastIndexOf("_"), sid=String(r.id).slice(2,i);
-    (bySms[sid]=bySms[sid]||[]).push(r); }
+  for(const r of all){ const sid=sidOf(r); if(sids.has(sid)) (bySms[sid]=bySms[sid]||[]).push(r); }
+  for(const sid of sids) if(!bySms[sid]) bySms[sid]=[];
   for(const sid of Object.keys(bySms)){
     const x=(S.sms||[]).find(y=>y.id===sid);
     if(!x){ continue; }                       // پیام پاک شده: رکوردش را دست نمی‌زنیم
     let segs=[]; try{ segs=bParse(x)||[]; }catch(e){ continue; }
+    /* خوانش تازه ممکن است بارگیری‌هایی پیدا کند که قبلاً اصلاً دیده
+       نشده بودند (گزارش چندروزه‌ای که فقط یک پاره‌اش رکورد شده بود).
+       اگر همان روز و شیفت و متراژ از قبل جایی ثبت شده باشد، تازه
+       نمی‌سازیم تا تکراری نشود. */
+    for(let i=0;i<segs.length;i++){
+      const g=segs[i], rid="s_"+sid+"_"+i;
+      if(bySms[sid].some(r=>r.id===rid)) continue;
+      if(!(+g.volume>0)&&!(+g.tons>0)&&!(+g.loads>0)) continue;
+      const dup=(S.opprod||[]).some(r=>r.date===g.date&&String(r.shift||"")===String(g.shift||"")
+        &&Math.abs((+r.volume||0)-(+g.volume||0))<0.05);
+      if(dup) continue;
+      out.push({id:rid,sid,kind:"add",r:{id:rid,date:g.date,shift:g.shift||"",
+        contactId:x.contactId,machineId:g.machineId||"",volume:0,tons:0,loads:0,note:g.text},
+        g:{volume:+g.volume||0,tons:+g.tons||0,loads:+g.loads||0,date:g.date,
+           shift:g.shift||"",machineId:g.machineId||""},
+        was:0,now:+g.volume||0,why:"این بارگیری در متن هست ولی رکوردی نداشت"});
+    }
     for(const r of bySms[sid]){
       const i=+String(r.id).slice(String(r.id).lastIndexOf("_")+1);
       const g=segs[i];
@@ -8649,10 +8726,20 @@ function opRescan(ym){
         out.push({id:r.id,sid,kind:"drop",r,was:+r.volume||0,now:0,
           why:"پیام هیچ متراژی نداشت و «تولید نداشتیم» هم نگفته بود"});
         continue; }
-      const nv=+g.volume||0, nt=+g.tons||0, nl=+g.loads||0;
-      if(Math.abs(nv-(+r.volume||0))>0.05||Math.abs(nt-(+r.tons||0))>0.05||nl!==(+r.loads||0))
-        out.push({id:r.id,sid,kind:"fix",r,g,was:+r.volume||0,now:nv,
-          why:nv===(+r.volume||0)?"تعداد بارگیری یا تناژ جا افتاده بود":"متراژ با خوانش تازه فرق دارد"});
+      /* تاریخ و شیفت هم بازبینی می‌شوند: گزارش چندروزه‌ای که تاریخش با
+         حروف نوشته شده («ششم اذر ماه») تا نسخه‌ی ۲.۷.۰ روی روز رسیدن
+         پیام می‌نشست، و اصلاح عدد به‌تنهایی آن را سر جایش نمی‌برد. */
+      const nv=+g.volume||0, nt=+g.tons||0, nl=+g.loads||0,
+            nd=g.date||r.date, ns=g.shift||String(r.shift||""), ch=[];
+      if(Math.abs(nv-(+r.volume||0))>0.05) ch.push("متراژ "+fa(+r.volume||0)+" ← "+fa(nv));
+      if(Math.abs(nt-(+r.tons||0))>0.05) ch.push("تناژ "+fa(nt));
+      if(nl!==(+r.loads||0)) ch.push("تعداد بارگیری "+fa(nl));
+      if(nd!==r.date) ch.push("تاریخ "+tdJs(r.date)+" ← "+tdJs(nd));
+      if(g.shift&&ns!==String(r.shift||"")) ch.push("شیفت "+(r.shift||"—")+" ← "+ns);
+      if(g.machineId&&g.machineId!==r.machineId) ch.push("دستگاه "+(mName(g.machineId)||"؟"));
+      if(ch.length) out.push({id:r.id,sid,kind:"fix",r,
+        g:{volume:nv,tons:nt,loads:nl,date:nd,shift:ns,machineId:g.machineId||r.machineId},
+        was:+r.volume||0,now:nv,why:ch.join("، ")});
     }
   }
   return out;
@@ -8666,12 +8753,13 @@ function opRescanBox(ym,pre){
     <div class="row" style="margin-top:10px"><button class="ghost" id="rsAI">بازبینی با دستیار</button>
      <button class="ghost" data-jdclose="1">بستن</button></div>`);
   showModal(`<h3 style="margin:0 0 8px">بازبینی پیامک‌های ${esc(ymLabel(ym))}</h3>
-   <div class="note">${fa(L.filter(z=>z.kind==="drop").length)} رکورد اضافی و ${fa(L.filter(z=>z.kind==="fix").length)} رکورد ناهماهنگ پیدا شد.
+   <div class="note">${fa(L.filter(z=>z.kind==="drop").length)} رکورد اضافی، ${fa(L.filter(z=>z.kind==="fix").length)} رکورد ناهماهنگ و ${fa(L.filter(z=>z.kind==="add").length)} بارگیریِ جاافتاده پیدا شد.
     ثبت دستی و اصلاح‌شده بررسی نشده‌اند، چون عددشان را خودت تأیید کرده‌ای.</div>
    <div style="max-height:46vh;overflow:auto;margin-top:8px">
-    <table class="tbl"><tr><th>تاریخ</th><th>شیفت</th><th>الان</th><th>پس از اصلاح</th><th>چرا</th></tr>
+    <table class="tbl"><tr><th>تاریخ</th><th>شیفت</th><th>الان</th><th>پس از اصلاح</th><th>چه چیزی عوض می‌شود</th></tr>
     ${L.map(z=>`<tr${z.ai?' style="background:var(--surface2)"':""}><td>${tdJs(z.r.date)}</td><td>${esc(z.r.shift||"—")}</td>
-      <td>${fa(z.was)}</td><td>${z.kind==="drop"?'<b>حذف</b>':fa(z.now)}</td>
+      <td>${z.kind==="add"?'<span class="m">—</span>':fa(z.was)}</td>
+      <td>${z.kind==="drop"?'<b>حذف</b>':(z.kind==="add"?"<b>افزودن "+fa(z.now)+"</b>":fa(z.now))}</td>
       <td class="m">${esc(z.why)}</td></tr>`).join("")}</table></div>
    <div class="row" style="margin-top:10px"><button class="primary" id="rsAll">اعمال همه</button>
     <button class="ghost" id="rsAI">بازبینی با دستیار</button>
@@ -8748,8 +8836,12 @@ async function opRescanApply(){
   for(const z of R.L){
     days.add(z.r.date);
     if(z.kind==="drop"){ await del("opprod",z.id); continue; }
+    const nd=z.g.date||z.r.date;
+    days.add(nd);
     await save("opprod",Object.assign({},z.r,{volume:+z.g.volume||0,tons:+z.g.tons||0,
-      loads:+z.g.loads||0,src:"sms",at:Date.now()})); }
+      loads:+z.g.loads||0,date:nd,shift:z.g.shift!=null?z.g.shift:z.r.shift,
+      machineId:z.g.machineId||z.r.machineId||"",
+      src:"sms",at:Date.now()})); }
   for(const d of days){ try{ await syncProdDay(d); }catch(e){} }
   window.__rescan=null; modalClose(); render();
   alert("بازبینی اعمال شد: "+fa(R.L.length)+" رکورد.");
@@ -8760,6 +8852,12 @@ async function opmCellSave(date,shift,id){
      ثبتِ افتاده در شیفت اشتباه را جابه‌جا کرد. */
   const shSel=document.getElementById("ocSh");
   if(shSel) shift=String(shSel.value||"");
+  /* تاریخ هم اینجا اصلاح می‌شود: گزارش چندروزه گاهی روی روز رسیدن پیام
+     می‌نشیند و جابه‌جا کردنش با کشیدن، در جدول بلند سخت است. */
+  const dIn=document.getElementById("ocD"), from=date;
+  if(dIn){ const iso=jsToIso(dIn.value);
+    if(dIn.value&&!iso){ alert("تاریخ را مثل ۱۴۰۵/۰۹/۰۶ بنویس."); return; }
+    if(iso) date=iso; }
   const v=+toEn(gv("ocV"));
   if(!(v>0)){ alert("حجم تولید را بنویس."); return false; }
   const old=id?(S.opprod||[]).find(x=>x.id===id):null;
@@ -8775,7 +8873,7 @@ async function opmCellSave(date,shift,id){
     hist:(old&&old.hist||[]).concat(old?[{at:Date.now(),by:meId()||"",v:+old.volume||0}]:[]) };
   opmHist(old,rec,["volume","tons","loads","shift","contactId","machineId","note"]);
   await save("opprod",rec);
-  try{ await syncProdDay(date); }catch(e){}
+  try{ await syncProdDay(date); if(from&&from!==date) await syncProdDay(from); }catch(e){}
   return true;
 }
 
@@ -10452,6 +10550,10 @@ document.addEventListener("click",async e=>{
   if(b.id==="opmRescan"){ opRescanBox(bfYM()); return; }
   if(b.id==="rsAll"){ await opRescanApply(); return; }
   if(b.id==="rsAI"){ await opRescanAIRun(); return; }
+  if(b.id==="ocCopy"){ const sm=(S.sms||[]).find(y=>y.id===b.dataset.sid);
+    if(sm){ const t=String(sm.body||"");
+      try{ await navigator.clipboard.writeText(t); b.textContent="کپی شد"; }catch(e){ alert(t); } }
+    return; }
   if(b.dataset.wchk){ wchkPick(b.dataset.wchk); return; }
   if(b.id==="monOut"){ const ym=LS.get("monYM","")||monYMs()[0]||lastYM(), D=monData(ym);
     const T=(h,rows)=>`<table><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
