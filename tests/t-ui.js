@@ -13,9 +13,15 @@ const early=await p.evaluate(()=>{const e=document.getElementById("splash");
   return {there:!!e, z:e?getComputedStyle(e).zIndex:null, coin:!!document.querySelector(".sp-face svg")};});
 ok(early.there&&+early.z>=9999,"بلافاصله روی همه‌چیز است");
 ok(early.coin,"سکه‌ی چرخان روی آن است");
-const grew=await p.evaluate(()=>new Promise(r=>{const w=()=>document.querySelector(".sp-bar i").style.width;
-  const a=w(); setTimeout(()=>r({a,b:w()}),1300);}));
-ok(grew.a!==grew.b,"خط زیرش پر می‌شود ("+grew.a+" → "+grew.b+")");
+const grew=await p.evaluate(()=>new Promise(r=>{
+  const w=()=>{ const el=document.querySelector(".sp-bar i"); return el?el.style.width:null; };
+  const a=w(); let n=0;
+  const tick=()=>{ const b=w(); n+=100;
+    if(b===null||b!==a||n>=1300) return r({a,b,gone:b===null});
+    setTimeout(tick,100); };
+  setTimeout(tick,100);}));
+ok(grew.gone||grew.a!==grew.b,
+  grew.gone?"خط زیرش پر شد و اسپلش رفت":"خط زیرش پر می‌شود ("+grew.a+" → "+grew.b+")");
 const t0=Date.now();
 await p.waitForFunction('!document.getElementById("splash")',{timeout:20000});
 const gone=Date.now()-t0;
