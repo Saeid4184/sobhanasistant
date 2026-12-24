@@ -226,7 +226,7 @@ button.danger{background:transparent;color:var(--bad);border:1px solid var(--lin
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .empty{color:var(--muted);font-size:13px;text-align:center;padding:14px}
 .chart{width:100%;height:190px;display:block;overflow-x:auto}
-.scrollx{overflow-x:auto}
+.scrollx{overflow-x:auto;max-width:100%;min-width:0}
 details summary{cursor:pointer;font-weight:700;font-size:14px;list-style:none}
 details summary::-webkit-details-marker{display:none}
 details summary::before{content:"＋ ";color:var(--brand)}
@@ -240,8 +240,11 @@ details[open] summary::before{content:"− ";}
 .bar{height:8px;background:var(--surface2);border-radius:99px;overflow:hidden}
 .bar>i{display:block;height:100%;background:var(--brand)}
 hr{border:none;border-top:1px solid var(--line);margin:10px 0}
-table{width:100%;border-collapse:collapse;font-size:13px;min-width:460px}
+table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{border-bottom:1px solid var(--line);padding:6px;text-align:right;white-space:nowrap}
+.scrollx>table{min-width:460px}
+.card,.scrollx{min-width:0}
+.scrollx{max-width:100%}
 th{color:var(--muted);font-weight:500}
 .ck{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
 .ck:last-child{border-bottom:none}
@@ -389,6 +392,11 @@ details.item>summary{font-size:14px}
 .linkbtn{background:none;border:none;color:var(--brand);font-family:inherit;font-size:13px;padding:0;cursor:pointer;text-decoration:underline}
 .opmed{display:flex;align-items:center;gap:3px;border:1px dashed var(--line);border-radius:7px;padding:1px 3px;margin-bottom:3px}
 .opmed:hover,.opmed:active{background:var(--surface2);border-style:solid;border-color:var(--brand)}
+/* تقویم در عرض گوشی جا می‌شود؛ ستون تاریخ باریک و نام‌ها می‌شکنند. */
+.opmtbl,.scrollx>table.opmtbl{table-layout:fixed;min-width:0}
+.opmtbl th,.opmtbl td{padding:5px 6px;white-space:normal;vertical-align:middle}
+.opmtbl th:first-child,.opmtbl td:first-child{width:58px;text-align:center;font-size:12px;line-height:1.25}
+.opmtbl .m{overflow-wrap:anywhere}
 .opmhit{flex:1;min-width:0;background:none;border:none;color:inherit;font:inherit;text-align:start;padding:2px;cursor:pointer}
 .opmgrpr{width:100%;gap:8px;padding:9px 10px;margin:4px 0;background:var(--surface2);border-style:solid;color:inherit;font:inherit;cursor:pointer}
 .opmgrpr b{font-size:16px}
@@ -1391,7 +1399,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.11.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.11.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -9177,7 +9185,7 @@ function opmCal(ym){
   return `<div class="card"><h3>روزهای ماه</h3>
    ${miss?`<div class="row" style="margin-bottom:8px">
      <button class="chip ${only?"on":""}" id="opmOnly">فقط شیفت‌های بدون ثبت (${fa(miss)})</button></div>`:""}
-   ${G.days.length?`<div class="scrollx"><table>
+   ${G.days.length?`<div class="scrollx"><table class="opmtbl">
      <tr><th>تاریخ</th>${G.shifts.map(x=>`<th>شیفت ${esc(x)}</th>`).join("")}${G.othAny?"<th>بدون شیفت</th>":""}</tr>
      ${DAYS.map(d=>`<tr${d.miss===G.shifts.length?' style="background:var(--surface2)"':""}>
        <td>${tdJs(d.date)}</td>${d.cells.map(c=>cell(d,c)).join("")}${G.othAny
