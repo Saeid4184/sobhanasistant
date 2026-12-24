@@ -390,6 +390,8 @@ details.item>summary{font-size:14px}
 .opmed{display:flex;align-items:center;gap:3px;border:1px dashed var(--line);border-radius:7px;padding:1px 3px;margin-bottom:3px}
 .opmed:hover,.opmed:active{background:var(--surface2);border-style:solid;border-color:var(--brand)}
 .opmhit{flex:1;min-width:0;background:none;border:none;color:inherit;font:inherit;text-align:start;padding:2px;cursor:pointer}
+.opmgrpr{width:100%;gap:8px;padding:9px 10px;margin:4px 0;background:var(--surface2);border-style:solid;color:inherit;font:inherit;cursor:pointer}
+.opmgrpr b{font-size:16px}
 .opmgrip{touch-action:none;cursor:grab;color:var(--muted);font-size:13px;padding:3px 2px;user-select:none}
 .opmpen{color:var(--brand);font-size:11px;margin-inline-end:4px}
 /* بدون بازخورد لمسی، آدم نمی‌فهمد زدنش گرفته یا نه؛ مرورگر اندروید هم
@@ -1389,7 +1391,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.9.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.10.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -8583,6 +8585,27 @@ function opmDays(ym){
     other:P.filter(x=>!["manual","sms","sms-fix"].includes(String(x.src||""))).length};
 }
 
+const opmRound=v=>Math.round((+v||0)*100)/100;
+/* تفکیک یک اوپراتور در یک شیفت: هر دستگاه یک سطر، با دکمه‌ی اصلاح خودش. */
+function opmGrpBox(date,shift,cid){
+  const w=can("w");
+  const rs=(S.opprod||[]).filter(x=>x.date===date&&String(x.shift||"")===String(shift||"")
+    &&String(x.contactId||"")===String(cid||""));
+  if(!rs.length) return;
+  if(rs.length===1) return opmCellBox(date,shift,rs[0].id);
+  const sum=k=>opmRound(rs.reduce((a,x)=>a+(+x[k]||0),0));
+  const vol=sum("volume"), tn=sum("tons"), ld=sum("loads");
+  showModal(`<h3>${esc(cName(cid)||"؟")} — ${tdJs(date)} • شیفت ${esc(shift||"")}</h3>
+   <div class="note">جمع متراژ ${fa(vol)}${tn?` • تناژ ${fa(tn)}`:""}${ld?` • ${fa(ld)} بار`:""}</div>
+   ${rs.map(r=>`<${w?"button":"div"} type="button" class="opmed opmgrpr"${w?` data-ocedit="${esc(r.id)}"`:""}>
+     <span class="m" style="flex:1;min-width:0;text-align:start">${esc(mName(r.machineId))}</span>
+     <b>${fa(opmRound(r.volume))}</b>${
+     r.src==="manual"?'<span class="tag">دستی</span>':r.src==="sms-fix"?'<span class="tag">اصلاح‌شده</span>':""
+   }${w?'<span class="opmpen">✎</span>':""}</${w?"button":"div"}>`).join("")}
+   <div class="row" style="margin-top:8px">
+     ${w?`<button class="ghost" data-ocadd="${esc(date)}|${esc(String(shift||""))}">+ ثبت دیگر</button>`:""}
+     <button id="ocGrpX">بستن</button></div>`);
+}
 function opmCellBox(date,shift,id){
   const r=id?(S.opprod||[]).find(x=>x.id===id):null;
   const ops=opmOps();
@@ -8695,7 +8718,8 @@ document.addEventListener("pointerup",async e=>{
   const tgt=d.target, moved=d.moved; opmDragEnd();
   if(!moved||!tgt) return;
   const [date,shift]=String(tgt.dataset.cell||"").split("|");
-  if(date) await opmMove(d.id,date,shift||"");
+  /* ردیف گروهیِ یک اوپراتور همه‌ی ثبت‌هایش را با هم جابه‌جا می‌کند. */
+  if(date) for(const id of String(d.id||"").split(",").filter(Boolean)) await opmMove(id,date,shift||"");
 });
 document.addEventListener("pointercancel",()=>{ opmDragEnd(); });
 
@@ -9044,9 +9068,24 @@ function opmCal(ym){
     return d; };
   /* ثبت موجود پیش از این هم قابل اصلاح بود ولی هیچ نشانه‌ای نداشت و کسی
      نمی‌فهمید می‌شود رویش زد؛ حالا قلم و قاب دارد. */
-  const row=(r,dup)=>w
-    ? `<div class="opmed${dup&&dup[r.id]?" opmdup":""}" data-opmrow="${esc(r.id)}"><span class="opmgrip" title="بکش و در شیفت یا روز دیگر رها کن">⠿</span><button type="button" class="opmhit" data-ocedit="${esc(r.id)}" title="برای اصلاح بزن"><span class="opmpen">✎</span><b>${fa(r.volume)}</b> <span class="m">${esc(cName(r.contactId)||"؟")}</span>${srcTag(r)}${dup&&dup[r.id]?'<span class="tag warn">تکراری؟</span>':""}</button></div>`
-    : `<div><b>${fa(r.volume)}</b> <span class="m">${esc(cName(r.contactId)||"؟")}</span>${srcTag(r)}</div>`;
+  /* هر اوپراتور در هر شیفت یک ردیف می‌گیرد، با جمع متراژش. اگر با چند
+     دستگاه بار زده باشد، تفکیک دستگاه‌ها با زدن روی همان ردیف باز می‌شود؛
+     ستون باریک گوشی جای سه ردیف پشت‌سرهم را ندارد. */
+  const grpOf=rows=>{ const by=[], ix={};
+    for(const r of rows){ const k=String(r.contactId||"");
+      if(ix[k]==null){ ix[k]=by.length; by.push({k,rows:[]}); }
+      by[ix[k]].rows.push(r); }
+    return by; };
+  const row=(g,dup)=>{
+    const rs=g.rows, one=rs.length===1, r0=rs[0];
+    const vol=opmRound(rs.reduce((a,x)=>a+(+x.volume||0),0));
+    const nm=esc(cName(g.k)||"؟"), isDup=rs.some(x=>dup&&dup[x.id]);
+    const more=one?srcTag(r0):`<span class="tag">${fa(rs.length)} ثبت</span>`;
+    if(!w) return `<div><b>${fa(vol)}</b> <span class="m">${nm}</span>${more}</div>`;
+    const act=one?`data-ocedit="${esc(r0.id)}"`
+      :`data-ocgrp="${esc(r0.date)}|${esc(String(r0.shift||""))}|${esc(g.k)}"`;
+    return `<div class="opmed${isDup?" opmdup":""}" data-opmrow="${esc(rs.map(x=>x.id).join(","))}"><span class="opmgrip" title="بکش و در شیفت یا روز دیگر رها کن">⠿</span><button type="button" class="opmhit" ${act} title="${one?"برای اصلاح بزن":"برای دیدن تفکیک دستگاه‌ها بزن"}"><span class="opmpen">✎</span><b>${fa(vol)}</b> <span class="m">${nm}</span>${more}${isDup?'<span class="tag warn">تکراری؟</span>':""}</button></div>`;
+  };
   const cell=(d,c)=>{
     const dz=` data-cell="${esc(d.date)}|${esc(c.sh)}"`;
     if(!c.rows.length)
@@ -9054,7 +9093,7 @@ function opmCal(ym){
         ?`<button class="ghost" data-ocadd="${esc(d.date)}|${esc(c.sh)}" style="padding:2px 8px">ثبت</button>`
         :'<span style="color:var(--warn)">—</span>'}</td>`;
     const dup=dupMark(c.rows);
-    return `<td${dz}>${c.rows.map(r=>row(r,dup)).join("")}${w
+    return `<td${dz}>${grpOf(c.rows).map(g=>row(g,dup)).join("")}${w
       ?`<button class="linkbtn" data-ocadd="${esc(d.date)}|${esc(c.sh)}" style="margin-top:3px">+ ثبت دیگر</button>`:""}</td>`;
   };
   return `<div class="card"><h3>روزهای ماه</h3>
@@ -9064,7 +9103,7 @@ function opmCal(ym){
      <tr><th>تاریخ</th>${G.shifts.map(x=>`<th>شیفت ${esc(x)}</th>`).join("")}${G.othAny?"<th>بدون شیفت</th>":""}</tr>
      ${DAYS.map(d=>`<tr${d.miss===G.shifts.length?' style="background:var(--surface2)"':""}>
        <td>${tdJs(d.date)}</td>${d.cells.map(c=>cell(d,c)).join("")}${G.othAny
-         ?`<td data-cell="${esc(d.date)}|">${d.oth.length?d.oth.map(r=>row(r,dupMark(d.oth))).join(""):'<span class="m">—</span>'}</td>`:""}</tr>`).join("")}
+         ?`<td data-cell="${esc(d.date)}|">${d.oth.length?grpOf(d.oth).map(g=>row(g,dupMark(d.oth))).join(""):'<span class="m">—</span>'}</td>`:""}</tr>`).join("")}
     </table></div>
     ${only&&!DAYS.length?`<div class="note" style="color:var(--ok)">هیچ شیفتی بدون ثبت نمانده.</div>`:""}
     <div class="row" style="flex-wrap:wrap;gap:6px">
@@ -10595,6 +10634,8 @@ document.addEventListener("click",async e=>{
   if(b.id==="bfOut"){ await bfShare(); return; }
   if(b.id==="opmOnly"){ LS.set("opmOnlyMiss",!LS.get("opmOnlyMiss",false)); render(); return; }
   if(b.dataset.ocadd){ const [d,sh]=b.dataset.ocadd.split("|"); opmCellBox(d,sh,""); return; }
+  if(b.dataset.ocgrp){ const [d,sh,cid]=b.dataset.ocgrp.split("|"); opmGrpBox(d,sh,cid); return; }
+  if(b.id==="ocGrpX"){ modalClose(); return; }
   if(b.dataset.ocedit){ const r=(S.opprod||[]).find(x=>x.id===b.dataset.ocedit);
     if(r) opmCellBox(r.date,String(r.shift||""),r.id); return; }
   if(b.id==="ocSave"){ if(await opmCellSave(b.dataset.d,b.dataset.sh,b.dataset.id)){ modalClose(); render(); } return; }
