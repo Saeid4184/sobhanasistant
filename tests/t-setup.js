@@ -33,11 +33,40 @@ const t=(n,c)=>{ c?(ok++,console.log("  ✓ "+n)):(bad++,console.log("  ✗ "+n)
    LS.set("syncCfg",{url:"http://x.test:8788",token:"tk"});
    return {pre:/id="syPreQr"/.test(lockForm())&&/id="syPrePaste"/.test(lockForm()),
            set:/id="setupQr"/.test(srvCard())&&/id="apkCopy"/.test(srvCard()),
-           warn:/رمز سرور را در خود دارد/.test(srvCard())};
+           warn:/همه‌ی داده‌ی کارخانه را می‌گیرد/.test(srvCard())};
  });
  t("صفحه‌ی ورود دکمه‌ی اسکن و چسباندن دارد", ui.pre);
  t("تنظیمات کارت راه‌اندازی و لینک نصب دارد", ui.set);
  t("درباره‌ی محرمانه بودن QR هشدار می‌دهد", ui.warn);
+
+
+ // QR هر راننده باید توکن خودش را داشته باشد، نه رمز اپ
+ const per=await p.evaluate(async()=>{
+   LS.set("syncCfg",{url:"http://x.test:8788",token:"APP-SECRET"});
+   S.users=[{id:"u1",user:"12ب345",name:"شکوری",role:"driver",stok:"a1b2c3d4e5f6a7b8c9d0e1f2",active:true},
+            {id:"u2",user:"saeid",name:"سعید",role:"admin",stok:"ffffeeeeddddccccbbbbaaaa",active:true}];
+   tokModal();
+   const h=document.getElementById("modal").innerHTML;
+   const btn=document.querySelector('[data-uqr="u1"]');
+   if(btn) btn.click();
+   await new Promise(z=>setTimeout(z,150));
+   const h2=document.getElementById("modal").innerHTML;
+   return {row:/data-uqr="u1"/.test(h), shown:/راه‌اندازی گوشی/.test(h2),
+     warnApp:/رمز اپ/.test(h2), svg:/<svg/.test(h2)};
+ });
+ t("هر نفر در فهرست توکن‌ها دکمه‌ی QR دارد", per.row);
+ t("QR شخصی همان نفر باز می‌شود", per.shown&&per.svg);
+ t("می‌گوید توکن شخصی است نه رمز اپ", per.warnApp);
+
+ const warn=await p.evaluate(()=>{
+   LS.set("syncCfg",{url:"http://x.test:8788",token:"APP-SECRET"});
+   const c=srvCard();
+   return {full:/دسترسی کامل — فقط گوشی خودت/.test(c),
+     drivers:/برای هر راننده/.test(c), chk:/id="syChk"/.test(c)};
+ });
+ t("کارت تنظیمات می‌گوید QRش دسترسی کامل می‌دهد", warn.full);
+ t("راننده را به QR شخصی ارجاع می‌دهد", warn.drivers);
+ t("دکمه‌ی بررسی محدودسازی سرور هست", warn.chk);
 
  await b.close();
  console.log(`\n==== نتیجه: ${ok} موفق، ${bad} ناموفق ====`);

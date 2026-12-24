@@ -1389,7 +1389,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.9.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.9.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -9589,13 +9589,16 @@ function srvCard(){
    <div class="row" style="margin-top:6px"><button class="ghost" id="apkCopy">کپی لینک نصب</button>
     <button class="ghost" id="apkShare">ارسال لینک</button></div>
    <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
-    <div class="m" style="font-weight:700">QR راه‌اندازی (آدرس سرور و رمز)</div>
-    ${sx?`<div class="note">این QR رمز سرور را در خود دارد. فقط جلوی دوربین گوشی همان نفر بگیر و جایی نفرست.</div>
+    <div class="m" style="font-weight:700">QR راه‌اندازی با دسترسی کامل — فقط گوشی خودت</div>
+    ${sx?`<div class="note" style="color:var(--warn)">این QR همان رمزی را دارد که روی گوشی تو هست. هر گوشی‌ای که آن را بخواند
+      همه‌ی داده‌ی کارخانه را می‌گیرد، پس برای راننده‌ها از آن استفاده نکن.<br>
+      برای هر راننده: کاربران ← فهرست توکن‌ها ← دکمه‌ی QR همان سطر. آن QR توکن شخصی خودش را دارد.</div>
       <div class="row" style="margin-top:6px"><button class="primary" id="setupQr">نمایش QR راه‌اندازی</button>
        <button class="ghost" id="setupCopy">کپی کد راه‌اندازی</button></div>`
      :`<div class="note" style="color:var(--warn)">اول آدرس سرور و رمز را در همین صفحه پر کن تا QR ساخته شود.</div>`}
    </div>
-   <div class="note" style="margin-top:10px">در گوشی تازه: اپ را باز کن، در صفحه‌ی ورود «اسکن QR راه‌اندازی» را بزن، بعد «همگام‌سازی حالا». کاربرها که آمدند، راننده با شماره پلاک و رمزش وارد می‌شود.</div>
+   <div class="row" style="margin-top:8px"><button class="ghost" id="syChk">بررسی محدودسازی سرور</button></div>
+   <div class="note" style="margin-top:8px">در گوشی تازه: اپ را باز کن، در صفحه‌ی ورود «اسکن QR راه‌اندازی» را بزن، بعد «همگام‌سازی حالا». کاربرها که آمدند، راننده با شماره پلاک و رمزش وارد می‌شود.</div>
    </div>
    <div class="card"><h3>سرورها و اتصال‌ها</h3>
    <div class="note">رمز اپ (APP_TOKEN) همان رمزی است که روی سرور گذاشته‌ای و برای هر چهار سرویس یکی است. هیچ رمزی در کد نیست.</div>
@@ -10729,6 +10732,31 @@ ${R.rows.map(x=>`<tr><td>${esc(x.m.name)}</td><td>${fa(x.n)}</td><td>${fa(x.norm
     catch(e){ try{ await navigator.clipboard.writeText(APK_URL); alert("لینک کپی شد."); }catch(e2){ alert(APK_URL); } } return; }
   if(b.id==="setupCopy"){ const c=setupCode(); if(!c) return alert("اول آدرس و رمز سرور را پر کن.");
     try{ await navigator.clipboard.writeText(c); b.textContent="کپی شد"; }catch(e){ alert(c); } return; }
+  if(b.dataset.uqr){
+    const u=(S.users||[]).find(x=>x.id===b.dataset.uqr);
+    const url=String((LS.get("syncCfg",{})||{}).url||"").trim();
+    if(!u||!u.stok) return alert("این کاربر هنوز توکن ندارد. «ساخت فایل دسترسی سرور» را یک بار بزن.");
+    if(!url) return alert("اول آدرس سرور همگام‌سازی را در تنظیمات پر کن.");
+    const enc=v=>encodeURIComponent(v).replace(/%3A/gi,":").replace(/%2F/gi,"/");
+    const code="sobhanbeton://s?u="+enc(url)+"&t="+enc(u.stok);
+    let sv=""; try{ sv=qrSvgOf(code,280); }catch(e){ return alert("آدرس سرور برای QR بلند است؛ توکن را دستی بده."); }
+    showModal(`<h3 style="margin:0 0 6px">راه‌اندازی گوشی ${esc(u.name||u.user||"")}</h3>
+     <div class="note">این QR توکن شخصی همین نفر را دارد، نه رمز اپ. گوشی او فقط داده‌ی مجاز خودش را می‌گیرد —
+      به شرطی که «فایل دسترسی سرور» روی سرور گذاشته شده باشد.</div>
+     <div style="text-align:center;margin-top:8px">${sv}</div>
+     <div class="note" style="margin-top:6px">در گوشی او: صفحه‌ی ورود ← «اسکن QR راه‌اندازی» ← «همگام‌سازی حالا».</div>
+     <div class="row" style="margin-top:10px"><button class="ghost" data-jdclose="1">بستن</button></div>`); return; }
+  if(b.id==="syChk"){
+    const c=LS.get("syncCfg",{})||{}, u=String(c.url||"").replace(/\/+$/,"");
+    if(!u) return alert("اول آدرس سرور را پر کن.");
+    b.textContent="در حال بررسی…";
+    try{ const r=await fetch(u+"/sync/health",{headers:{"x-app-token":c.token||""}});
+      const j=await r.json().catch(()=>({}));
+      b.textContent="بررسی محدودسازی سرور";
+      alert(j.scoped?("محدودسازی روشن است: "+fa(+j.users||0)+" توکن روی سرور ثبت شده. هر گوشی فقط داده‌ی مجاز خودش را می‌گیرد.")
+        :"محدودسازی روی سرور خاموش است. یعنی هر کس توکن را داشته باشد همه‌ی داده را می‌گیرد. «ساخت فایل دسترسی سرور» را بزن و فایل را روی سرور بگذار."); }
+    catch(e){ b.textContent="بررسی محدودسازی سرور"; alert("سرور جواب نداد: "+(e.message||"خطا")); }
+    return; }
   if(b.id==="setupQr"){ const c=setupCode(); if(!c) return alert("اول آدرس و رمز سرور را پر کن.");
     let sv=""; try{ sv=qrSvgOf(c,280); }catch(e){ return alert("آدرس سرور برای QR بلند است؛ از «کپی کد راه‌اندازی» استفاده کن."); }
     showModal(`<h3 style="margin:0 0 6px">QR راه‌اندازی</h3>
@@ -12169,11 +12197,13 @@ function tokModal(head){
   window.__toks=L.map(u=>({user:u.user||"",name:u.name||"",role:urName(u.role),tok:tokNorm(u.stok)}));
   showModal(`<div class="tdform"><h3 style="margin:0 0 6px">نام کاربری و توکن ${fa(L.length)} نفر</h3>
    ${head?`<div class="note" style="color:var(--ok)">${esc(head)}</div>`:""}
-   <div class="note">توکن هر نفر را فقط به خودش بده. راننده‌ها با شماره پلاک ماشینشان وارد می‌شوند.
+   <div class="note">توکن هر نفر را فقط به خودش بده، و برای راه‌اندازی گوشی‌اش دکمه‌ی QR همان سطر را بزن —
+    آن QR توکن خودش را دارد، پس گوشی‌اش فقط داده‌ی مجاز خودش را می‌گیرد. راننده‌ها با شماره پلاک ماشینشان وارد می‌شوند.
     برای اینکه سرور هم همین مرز را اعمال کند، «فایل دسترسی سرور» را بساز و روی سرور بگذار.</div>
-   <div class="scrollx" style="max-height:52vh"><table><thead><tr><th>نام کاربری</th><th>نقش</th><th>نام</th><th>توکن</th></tr></thead><tbody>
+   <div class="scrollx" style="max-height:52vh"><table><thead><tr><th>نام کاربری</th><th>نقش</th><th>نام</th><th>توکن</th><th>راه‌اندازی</th></tr></thead><tbody>
     ${L.map(u=>`<tr><td dir="ltr"><b>${esc(u.user||"—")}</b></td><td>${esc(urName(u.role))}</td><td>${esc(u.name||"")}</td>
-     <td dir="ltr" style="font-size:10.5px;word-break:break-all">${esc(tokNorm(u.stok)||"—")}</td></tr>`).join("")}</tbody></table></div>
+     <td dir="ltr" style="font-size:10.5px;word-break:break-all">${esc(tokNorm(u.stok)||"—")}</td>
+     <td>${u.stok?`<button class="ghost" data-uqr="${esc(u.id)}" style="padding:2px 8px">QR</button>`:""}</td></tr>`).join("")}</tbody></table></div>
    <div class="row" style="margin-top:9px;flex-wrap:wrap;gap:6px"><button class="primary" data-um="tokdl">گرفتن فایل CSV</button>
     <button class="ghost" data-um="tokcopy">کپی همه</button>
     <button class="ghost" data-um="aclfile">ساخت فایل دسترسی سرور</button>
