@@ -1391,7 +1391,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.10.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.10.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -4076,7 +4076,11 @@ function bNorm(s){ return toEn(String(s||"")).replace(/ي/g,"ی").replace(/ك/g,
   .replace(/([a-zA-Z])(?=[ء-ی])/g,"$1 ").replace(/([ء-ی])(?=[a-zA-Z])/g,"$1 ")   // «توزین Aواضافه» ← «توزین A واضافه»
   .replace(/(دستگاه\s*[a-c])\s*(?=\d)/gi,"$1 متراژ ")
   .replace(/(\d)\s*با(?=\s*(?:تناژ|دستگاه))/g,"$1 با "); }
-const bShift=t=>/شب\s*کار|شبکار|شیفت\s*شب|شب\s*کاری|تا\s*ساعت\s*(?:هشت|8)\s*صبح/.test(t)?"شب":/شیفت\s*روز|روز\s*کار|روزکار/.test(t)?"روز":"";
+/* بین «شیفت» و مقدارش ممکن است دونقطه یا خط تیره باشد: قالب رسمیِ خود
+   برنامه «شیفت: شب» است و تا نسخه‌ی ۲.۱۰.۰ همین‌ها بی‌شیفت ثبت می‌شدند. */
+const B_SH_SEP="\\s*[:：=ـ\\-]?\\s*";
+const bShift=t=>new RegExp("شب\\s*کار|شبکار|شیفت"+B_SH_SEP+"شب|شب\\s*کاری|تا\\s*ساعت\\s*(?:هشت|8)\\s*صبح").test(t)?"شب"
+  :new RegExp("شیفت"+B_SH_SEP+"روز|روز\\s*کار|روزکار").test(t)?"روز":"";
 /* ---------- شیفت: حدس زده نمی‌شود ----------
    ترتیب: متن پیام ← شیفت ثابت همان نفر ← الگویی که خودِ کاربر قبلاً تأیید کرده.
    اگر هیچ‌کدام نبود شیفت خالی می‌ماند و رکورد به صف تأیید می‌رود؛ «روز» فرض نمی‌شود. */
@@ -4099,7 +4103,7 @@ function bShiftPick(txt,o){ const t=bShift(txt);
 /* نشانه‌های دستگاه و شیفت با جای‌شان در متن، تا هر بارگیری نزدیک‌ترین را بردارد */
 function bMarks(t){ const L=[],Sh=[]; let m;
   const re=new RegExp(PLANT_SRC,"gi"); while((m=re.exec(t))) L.push({i:m.index,L:PLANT_L[String(m[1]).toLowerCase()]});
-  const re2=/شب\s*کار|شبکار|شیفت\s*شب|شب\s*کاری|تا\s*ساعت\s*(?:هشت|8)\s*صبح|شیفت\s*روز|روز\s*کار|روزکار/g;
+  const re2=new RegExp("شب\\s*کار|شبکار|شیفت"+B_SH_SEP+"شب|شب\\s*کاری|تا\\s*ساعت\\s*(?:هشت|8)\\s*صبح|شیفت"+B_SH_SEP+"روز|روز\\s*کار|روزکار","g");
   while((m=re2.exec(t))) Sh.push({i:m.index,end:re2.lastIndex,v:bShift(m[0])});
   return {L,Sh}; }
 /* شیفتِ هر بارگیری: اگر بلافاصله بعد از واژه‌ی شیفت عدد آمده، مال همان بارگیریِ بعدی است؛ وگرنه مال بارگیریِ قبلی */
@@ -8806,6 +8810,80 @@ function opRescan(ym){
   }
   return out;
 }
+/* ---- بازسازی ماه ----
+   بازبینی، رکورد به رکورد فرق می‌گیرد و اصلاح پیشنهاد می‌دهد. بازسازی
+   کار دیگری می‌کند: هرچه از پیامک‌های این ماه ساخته شده دور ریخته
+   می‌شود و از روی متنِ ذخیره‌شده‌ی همان پیام‌ها از نو ساخته می‌شود.
+   برای ماهی که از اول غلط خوانده شده این قطعی‌تر است.
+   دست‌نخورده می‌مانند: ثبت دستی، ثبت اصلاح‌شده، و پیامی که متنش پاک
+   شده باشد (چون دیگر نمی‌شود دوباره ساختش). */
+function opRebuild(ym){
+  const {f,t}=bfRange(ym);
+  const sidOf=r=>String(r.id).slice(2,String(r.id).lastIndexOf("_"));
+  const smsRec=(S.opprod||[]).filter(x=>String(x.id||"").startsWith("s_")&&x.src==="sms");
+  const keep=(S.opprod||[]).filter(x=>String(x.id||"").startsWith("s_")&&x.src!=="sms");
+  const sids=new Set();
+  for(const r of smsRec) if(inR(r.date,f,t)) sids.add(sidOf(r));
+  for(const m of (S.sms||[])) if(inR(m.rdate||m.date,f,t)) sids.add(m.id);
+  const rm=[], add=[], skip={gone:0,fixed:0};
+  for(const sid of sids){
+    const x=(S.sms||[]).find(y=>y.id===sid);
+    const mine=smsRec.filter(r=>sidOf(r)===sid);
+    if(!x){ skip.gone+=mine.length; continue; }   // متن پیام نیست: دست نمی‌زنیم
+    let segs=null;
+    try{ segs=bParse(x)||[]; }catch(e){ skip.gone+=mine.length; continue; }
+    for(const r of mine) rm.push(r);             // فقط وقتی خوانش تازه داریم
+    for(let i=0;i<segs.length;i++){
+      const g=segs[i], rid="s_"+sid+"_"+i;
+      if(keep.some(r=>r.id===rid)){ skip.fixed++; continue; }  // جایش را اصلاح‌شده گرفته
+      if(!(+g.volume>0)&&!(+g.tons>0)&&!(+g.loads>0)&&!bZeroDecl(g.text)) continue;
+      add.push({id:rid,date:g.date,shift:g.shift||"",contactId:x.contactId,
+        machineId:g.machineId||"",volume:+g.volume||0,tons:+g.tons||0,
+        loads:+g.loads||0,note:g.text,src:"sms"});
+    }
+  }
+  const sum=L=>opmRound(L.reduce((a,r)=>a+(+r.volume||0),0));
+  const same=new Set(add.map(r=>r.id));
+  return {del:rm,add,skip,sids:sids.size,
+    volOld:sum(rm),volNew:sum(add),
+    gone:rm.filter(r=>!same.has(r.id)).length,
+    fresh:add.filter(r=>!rm.some(d=>d.id===r.id)).length};
+}
+function opRebuildBox(ym){
+  const R=opRebuild(ym); window.__rebuild={ym,R};
+  if(!R.del.length&&!R.add.length)
+    return showModal(`<h3 style="margin:0 0 8px">بازسازی ${esc(ymLabel(ym))}</h3>
+      <div class="note">برای این ماه پیامکی پیدا نشد که بشود از رویش ساخت.</div>
+      <div class="row" style="margin-top:9px"><button id="rbX">بستن</button></div>`);
+  const dv=opmRound(R.volNew-R.volOld);
+  showModal(`<h3 style="margin:0 0 8px">بازسازی ${esc(ymLabel(ym))}</h3>
+   <div class="note">${fa(R.sids)} پیامک دوباره خوانده می‌شود. ثبت‌های پیامکیِ این ماه
+    دور ریخته و از روی متن همان پیام‌ها از نو ساخته می‌شوند.</div>
+   <table style="margin-top:8px">
+    <tr><td>ثبت‌های پیامکی الان</td><td><b>${fa(R.del.length)}</b> — جمع ${fa(R.volOld)}</td></tr>
+    <tr><td>بعد از بازسازی</td><td><b>${fa(R.add.length)}</b> — جمع ${fa(R.volNew)}</td></tr>
+    <tr><td>تغییر جمع متراژ</td><td><b style="color:${dv?"var(--warn)":"var(--ok)"}">${dv>0?"+":""}${fa(dv)}</b></td></tr>
+   </table>
+   <div class="note" style="margin-top:8px">
+    ${R.gone?`${fa(R.gone)} ثبت برداشته می‌شود (در خوانش تازه دیگر بارگیری نیست).<br>`:""}
+    ${R.fresh?`${fa(R.fresh)} ثبت تازه اضافه می‌شود.<br>`:""}
+    ${R.skip.fixed?`${fa(R.skip.fixed)} ثبتِ اصلاح‌شده دست‌نخورده می‌ماند.<br>`:""}
+    ${R.skip.gone?`${fa(R.skip.gone)} ثبت که متن پیامش پاک شده، دست‌نخورده می‌ماند.<br>`:""}
+    ثبت‌های دستی و اصلاح‌شده‌ی تو عوض نمی‌شوند.</div>
+   <div class="note" style="color:var(--warn);margin-top:6px">این کار برگشت ندارد. اگر مطمئن نیستی،
+    اول «بازبینی» را بزن که رکورد به رکورد نشانت می‌دهد چه عوض می‌شود.</div>
+   <div class="row" style="margin-top:9px"><button class="primary" id="rbGo">بازسازی کن</button>
+    <button class="ghost" id="rbX">انصراف</button></div>`);
+}
+async function opRebuildApply(){
+  const B=window.__rebuild; if(!B) return;
+  const {R}=B, days=new Set();
+  for(const r of R.del){ days.add(r.date); await del("opprod",r.id); }
+  for(const r of R.add){ days.add(r.date); await save("opprod",Object.assign({},r,{at:Date.now()})); }
+  for(const d of days){ try{ await syncProdDay(d); }catch(e){} }
+  window.__rebuild=null; modalClose(); render();
+  alert("بازسازی شد: "+fa(R.add.length)+" ثبت از روی "+fa(R.sids)+" پیامک.");
+}
 function opRescanBox(ym,pre){
   const L=pre||opRescan(ym);
   window.__rescan={ym,L};
@@ -9127,7 +9205,8 @@ function vOpMon(){
   <div class="card"><h3>ماه گزارش</h3>
    <div class="chips">${bfMonths(14).map(y=>`<button class="chip ${y===ym?"on":""}" data-bfym="${esc(y)}">${ymLabel(y)}</button>`).join("")}</div>
    <div class="row" style="margin-top:8px"><button class="primary" id="opmOut">خروجی برای ارائه به مدیریت</button>
-    <button class="ghost" id="opmRescan">بازبینی پیامک‌های این ماه</button></div>
+    <button class="ghost" id="opmRescan">بازبینی پیامک‌های این ماه</button>
+    <button class="ghost" id="opmRebuild">بازسازی ماه از روی پیامک‌ها</button></div>
    <div class="note">دامنه: اوپراتورهای بچینگ. خروجی یک فایل است که می‌شود چاپ کرد یا فرستاد.</div></div>
   ${opmCal(ym)}
   ${opmBody(D,ym)}
@@ -9632,11 +9711,13 @@ function srvCard(){
     ${sx?`<div class="note" style="color:var(--warn)">این QR همان رمزی را دارد که روی گوشی تو هست. هر گوشی‌ای که آن را بخواند
       همه‌ی داده‌ی کارخانه را می‌گیرد، پس برای راننده‌ها از آن استفاده نکن.<br>
       برای هر راننده: کاربران ← فهرست توکن‌ها ← دکمه‌ی QR همان سطر. آن QR توکن شخصی خودش را دارد.</div>
+      <div class="row" style="margin-top:6px"><button class="ghost" data-tab="usr">کاربران و توکن‌ها</button></div>
       <div class="row" style="margin-top:6px"><button class="primary" id="setupQr">نمایش QR راه‌اندازی</button>
        <button class="ghost" id="setupCopy">کپی کد راه‌اندازی</button></div>`
      :`<div class="note" style="color:var(--warn)">اول آدرس سرور و رمز را در همین صفحه پر کن تا QR ساخته شود.</div>`}
    </div>
-   <div class="row" style="margin-top:8px"><button class="ghost" id="syChk">بررسی محدودسازی سرور</button></div>
+   <div class="row" style="margin-top:8px"><button class="ghost" id="syChk">بررسی محدودسازی سرور</button>
+    ${can("set")?`<button class="ghost" data-tab="usr">کاربران و توکن‌ها</button>`:""}</div>
    <div class="note" style="margin-top:8px">در گوشی تازه: اپ را باز کن، در صفحه‌ی ورود «اسکن QR راه‌اندازی» را بزن، بعد «همگام‌سازی حالا». کاربرها که آمدند، راننده با شماره پلاک و رمزش وارد می‌شود.</div>
    </div>
    <div class="card"><h3>سرورها و اتصال‌ها</h3>
@@ -10645,6 +10726,9 @@ document.addEventListener("click",async e=>{
   if(b.id==="opmOut"){ await opmShare(); return; }
   if(b.id==="opmQ"){ goTab("sms"); return; }
   if(b.id==="opmRescan"){ opRescanBox(bfYM()); return; }
+  if(b.id==="opmRebuild"){ opRebuildBox(bfYM()); return; }
+  if(b.id==="rbGo"){ await opRebuildApply(); return; }
+  if(b.id==="rbX"){ window.__rebuild=null; modalClose(); return; }
   if(b.id==="rsAll"){ await opRescanApply(); return; }
   if(b.id==="rsAI"){ await opRescanAIRun(); return; }
   if(b.id==="ocCopy"){ const sm=(S.sms||[]).find(y=>y.id===b.dataset.sid);
