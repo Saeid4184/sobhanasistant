@@ -70,7 +70,7 @@ const t=(n,c)=>{ c?(ok++,console.log("  ✓ "+n)):(bad++,console.log("  ✗ "+n)
    ];
    return opmCal("1405/08");
  });
- t("ثبت دوم تکراری نشان خورد", /data-opmrow="d2"[^>]*/.test(dup)&&/تکراری؟/.test(dup));
+ t("ثبت دوم تکراری نشان خورد", /data-opmrow="d1,d2,d3"/.test(dup)&&/تکراری؟/.test(dup));
  t("فقط یکی از آن دو نشان خورد", (dup.match(/تکراری؟<\/span>/g)||[]).length===1);
  t("ثبت با متراژ متفاوت نشان نخورد", !/opmdup[^>]*data-opmrow="d3"/.test(dup));
 
