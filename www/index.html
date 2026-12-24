@@ -1399,7 +1399,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.11.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.12.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -4225,8 +4225,13 @@ function dateMarks(t,base){ const bj=isoToJ(base), marks=[]; let m;
   while((m=re2.exec(t))){ const p=m[2]?{d:+m[4],mo:+m[3],sure:true}:pickDM(+m[3],+m[4],bj);
     if(p&&p.mo>=1&&p.mo<=12&&p.d>=1&&p.d<=31) marks.push({i:m.index+m[1].length,end:re2.lastIndex,d:p.d,mo:p.mo,y:m[2]?+m[2]:0,sure:p.sure}); }
   const re3=/(1[34]\d{2})[ \t]*[.\/\-][ \t]*(\d{1,2})[ \t]*[.\/\-][ \t]*(\d{1,2})(?![\d.\/٫,])/g;   // تاریخ کامل، هر جای متن
+  const lineStart=i=>{ const j=t.lastIndexOf("\n",i-1); return j+1; };
   while((m=re3.exec(t))){ const mo=+m[2], d=+m[3];
-    if(mo>=1&&mo<=12&&d>=1&&d<=31&&!marks.some(k=>Math.abs(k.i-m.index)<6)) marks.push({i:m.index,end:re3.lastIndex,d,mo,y:+m[1],sure:true}); }
+    if(!(mo>=1&&mo<=12&&d>=1&&d<=31)) continue;
+    if(marks.some(k=>Math.abs(k.i-m.index)<6)) continue;
+    const ls=lineStart(m.index);
+    if(marks.some(k=>k.i>=ls&&k.i<m.index)) continue;   // روی همین خط قبلاً تاریخ آمده
+    marks.push({i:m.index,end:re3.lastIndex,d,mo,y:+m[1],sure:true}); }
   marks.sort((a,b)=>a.i-b.i);
   for(const k of marks){ const jy=k.y||(k.mo>bj.jm+1?bj.jy-1:bj.jy); try{ k.date=jToIso(jy,k.mo,k.d); }catch(e){ k.date=base; } }
   return marks; }
@@ -4374,7 +4379,8 @@ function vSms(){const P=SMSP(), t=todayISO(), a=smsAgg(addDays(t,-29),t), tot=su
    <div class="kpi"><div class="n">${f1(tot/60)}</div><div class="l">ساعت توقف ناوگان</div></div></div>
   <div class="card" data-cfg="1"><h3>دریافت پیامک‌ها</h3>
    <div class="m">آخرین بررسی: ${last?jal(localISO(new Date(last)))+" ساعت "+faNum(new Date(last).toTimeString().slice(0,5)):"هنوز انجام نشده"}</div>
-   <div class="row" style="margin-top:8px"><button class="primary" id="smsSync">خواندن پیام‌های جدید</button><button class="ghost" id="smsSync30">خواندن ۳۰ روز گذشته</button></div>
+   <div class="row" style="margin-top:8px"><button class="primary" id="smsSync">خواندن پیام‌های جدید</button><button class="ghost" id="smsSync30">خواندن ۳۰ روز گذشته</button>
+    <button class="ghost" id="smsWipe" style="color:var(--warn);border-color:var(--warn)">پاک‌سازی کامل و خواندن دوباره</button></div>
    <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="smsAuto" type="checkbox" style="width:auto" ${LS.get("smsAuto",true)?"checked":""}> ثبت خودکار گزارش از روی پیامک</label>
    <label style="display:flex;gap:8px;align-items:center"><input id="smsAi" type="checkbox" style="width:auto" ${LS.get("smsAi",true)?"checked":""}> کمک گرفتن از دستیار برای پیام‌های نامشخص</label>
    <label style="display:flex;gap:8px;align-items:center"><input id="smsNotify" type="checkbox" style="width:auto" ${LS.get("smsNotify",true)?"checked":""}> اعلان پیام پرسنل وقتی اپ بسته است</label>
@@ -8825,6 +8831,44 @@ function opRescan(ym){
    برای ماهی که از اول غلط خوانده شده این قطعی‌تر است.
    دست‌نخورده می‌مانند: ثبت دستی، ثبت اصلاح‌شده، و پیامی که متنش پاک
    شده باشد (چون دیگر نمی‌شود دوباره ساختش). */
+/* ---- پاک‌سازی کامل و خواندن دوباره از گوشی ----
+   وقتی داده‌ی چند ماه از خوانش‌های غلط قدیمی به هم ریخته، اصلاح تک‌تک
+   طاقت‌فرساست. این کار همه‌ی ثبت‌های تولید و متن پیامک‌های ذخیره‌شده را
+   دور می‌ریزد و از صندوق پیامک خود گوشی دوباره می‌خواند و ثبت می‌کند.
+   برگشت ندارد: پیامکی که دیگر در گوشی نمانده باشد، متنش از بین می‌رود؛
+   برای همین پیش از شروع یک فایل پشتیبان ساخته می‌شود. */
+const WIPE_WORD="پاک کن";
+function opWipeBox(){
+  const n=(S.opprod||[]).length, m=(S.sms||[]).length, days=LS.get("wipeDays",90);
+  showModal(`<h3 style="margin:0 0 8px">پاک‌سازی کامل و خواندن دوباره</h3>
+   <div class="note">${fa(n)} ثبت تولید و ${fa(m)} پیامک ذخیره‌شده پاک می‌شود،
+    سپس ${fa(days)} روز گذشته از صندوق پیامک خود گوشی دوباره خوانده و ثبت می‌شود.</div>
+   <div class="note" style="color:var(--warn);margin-top:6px">این کار برگشت ندارد.
+    هر پیامکی که دیگر در گوشی نمانده باشد، متنش برای همیشه می‌رود.</div>
+   <label style="display:flex;gap:8px;align-items:center;margin-top:9px">
+    <input id="wpBk" type="checkbox" style="width:auto" checked> اول یک فایل پشتیبان کامل بساز</label>
+   <div style="margin-top:9px"><label class="m">برای تأیید، عبارت «${WIPE_WORD}» را بنویس</label>
+    <input id="wpOk" placeholder="${WIPE_WORD}" style="margin-top:4px"></div>
+   <div class="row" style="margin-top:9px">
+    <button class="primary" id="wpGo">پاک کن و دوباره بخوان</button>
+    <button class="ghost" id="wpX">انصراف</button></div>`);
+}
+async function opWipeRun(){
+  if(roBlock()) return;
+  const el=document.getElementById("wpOk");
+  if(String(el&&el.value||"").trim()!==WIPE_WORD) return alert("برای تأیید، عبارت «"+WIPE_WORD+"» را بنویس.");
+  const bk=document.getElementById("wpBk");
+  if(bk&&bk.checked){
+    try{ await bkFile(); }
+    catch(e){ if(!confirm("پشتیبان ساخته نشد ("+(e.message||e)+").\nباز هم ادامه بدهم؟")) return; }
+  }
+  modalClose();
+  for(const c of ["opprod","sms","smsSeg"]){ S[c]=[]; await persist(c); }
+  LS.set("smsSince",0); LS.set("smsLast",0);
+  render();
+  const days=LS.get("wipeDays",90);
+  await syncSms(true,days);
+}
 function opRebuild(ym){
   const {f,t}=bfRange(ym);
   const sidOf=r=>String(r.id).slice(2,String(r.id).lastIndexOf("_"));
@@ -10735,6 +10779,9 @@ document.addEventListener("click",async e=>{
   if(b.id==="opmQ"){ goTab("sms"); return; }
   if(b.id==="opmRescan"){ opRescanBox(bfYM()); return; }
   if(b.id==="opmRebuild"){ opRebuildBox(bfYM()); return; }
+  if(b.id==="smsWipe"){ opWipeBox(); return; }
+  if(b.id==="wpGo"){ await opWipeRun(); return; }
+  if(b.id==="wpX"){ modalClose(); return; }
   if(b.id==="rbGo"){ await opRebuildApply(); return; }
   if(b.id==="rbX"){ window.__rebuild=null; modalClose(); return; }
   if(b.id==="rsAll"){ await opRescanApply(); return; }
