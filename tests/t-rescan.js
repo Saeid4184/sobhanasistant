@@ -108,6 +108,71 @@ const t=(n,c)=>{ c?(ok++,console.log("  ✓ "+n)):(bad++,console.log("  ✗ "+n)
  t("بعد از تأیید، پیشنهاد دستیار اعمال شد",
    applied.some(x=>x.id==="s_a1_0"&&x.v===82)&&!applied.some(x=>x.id==="s_a2_0"));
 
+
+ // تاریخ غلط هم باید در بازبینی پیدا و اصلاح شود
+ const dt=await p.evaluate(()=>{
+   S.contacts=[{id:"c1",name:"طاهری",role:"اپراتور بچینگ",shift:"روز"}];
+   S.sms=[{id:"d1",contactId:"c1",date:"2026-11-28",rdate:"2026-11-28",
+           body:"ششم اذر ماه178متر بار بتناژ 433400 با دستگاه b",status:"done"}];
+   S.opprod=[{id:"s_d1_0",date:"2026-11-28",shift:"روز",contactId:"c1",volume:178,tons:433.4,loads:0,src:"sms"}];
+   LS.set("bfYM","1405/09");
+   return opRescan("1405/09").map(z=>({id:z.id,kind:z.kind,d:z.g&&z.g.date,why:z.why}));
+ });
+ t("تاریخِ حرفیِ غلط در بازبینی پیدا شد", dt.some(z=>z.id==="s_d1_0"&&z.kind==="fix"));
+ t("تاریخ درست پیشنهاد شد (۶ آذر)", dt[0]&&dt[0].d==="2026-11-27");
+ t("دلیلش تاریخ را نشان می‌دهد", dt[0]&&/تاریخ/.test(dt[0].why||""));
+
+ const dtA=await p.evaluate(async()=>{
+   opRescanBox("1405/09");
+   await opRescanApply();
+   const r=S.opprod.find(x=>x.id==="s_d1_0");
+   return r?{d:r.date,v:r.volume}:null;
+ });
+ t("بعد از اعمال، رکورد به روز درست رفت", dtA&&dtA.d==="2026-11-27");
+ t("متراژ همان ماند", dtA&&dtA.v===178);
+
+ // حس فشردن روی دکمه‌ها
+ const css=await p.evaluate(()=>{
+   const b=document.createElement("button"); b.textContent="x"; document.body.appendChild(b);
+   const sheets=[...document.styleSheets].flatMap(s=>{try{return [...s.cssRules]}catch(e){return []}});
+   const has=sel=>sheets.some(r=>r.selectorText&&r.selectorText.includes(sel));
+   return {press:has("button:not(:disabled):active"), tile:has(".tdt:active"),
+     reduce:sheets.some(r=>r.conditionText&&/reduced-motion/.test(r.conditionText))};
+ });
+ t("دکمه‌ها حالت فشرده دارند", css.press);
+ t("کاشی‌ها هم همین‌طور", css.tile);
+ t("برای کسی که انیمیشن نمی‌خواهد، حرکت خاموش است", css.reduce);
+
+
+ // بارگیریِ جاافتاده: گزارش چندروزه که فقط یک پاره‌اش رکورد شده بود
+ const miss=await p.evaluate(()=>{
+   S.contacts=[{id:"c1",name:"طاهری",role:"اپراتور بچینگ",shift:"روز"}];
+   S.machines=[];
+   S.sms=[{id:"n1",contactId:"c1",date:"2026-12-22",rdate:"2026-12-22",status:"done",
+     body:"بیستو سوم اذر ماه بارگیری 48متر بتناژ114000 با دستگاه سی\nبیستو چهارم اذر ماه 48.1باتناژ 114800"}];
+   S.sms[0].rdate="2026-12-20"; S.sms[0].date="2026-12-20";
+   S.opprod=[{id:"s_n1_0",date:"2026-12-20",shift:"روز",contactId:"c1",volume:48,tons:114,loads:0,src:"sms"}];
+   LS.set("bfYM","1405/09");
+   return opRescan("1405/09").map(z=>({id:z.id,kind:z.kind,now:z.now,d:z.g&&z.g.date,why:z.why}));
+ });
+ t("پاره‌ی جاافتاده پیدا شد", miss.some(z=>z.kind==="add"&&Math.abs(z.now-48.1)<0.01));
+ t("پاره‌ی جاافتاده روز خودش را دارد", miss.some(z=>z.kind==="add"&&z.d==="2026-12-15"));
+ t("رکورد موجود هم تاریخش اصلاح می‌شود", miss.some(z=>z.id==="s_n1_0"&&z.kind==="fix"&&z.d==="2026-12-14"));
+
+ const missA=await p.evaluate(async()=>{
+   opRescanBox("1405/09"); await opRescanApply();
+   return S.opprod.map(x=>({id:x.id,d:x.date,v:x.volume})).sort((a,b)=>a.id<b.id?-1:1);
+ });
+ t("بعد از اعمال، هر دو بارگیری سر جای خودشان‌اند",
+   missA.length===2&&missA[0].d==="2026-12-14"&&missA[1].d==="2026-12-15");
+
+ const dup=await p.evaluate(()=>{
+   S.opprod=[{id:"s_n1_0",date:"2026-12-14",shift:"روز",contactId:"c1",volume:48,tons:114,loads:0,src:"sms"},
+             {id:"m9",date:"2026-12-15",shift:"روز",contactId:"c1",volume:48.1,src:"manual"}];
+   return opRescan("1405/09").filter(z=>z.kind==="add").length;
+ });
+ t("اگر همان بارگیری دستی ثبت شده باشد، تکراری ساخته نمی‌شود", dup===0);
+
  await b.close();
  console.log(`\n==== نتیجه: ${ok} موفق، ${bad} ناموفق ====`);
  process.exit(bad?1:0);
