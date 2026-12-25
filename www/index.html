@@ -1474,7 +1474,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.13.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.13.2";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -10304,9 +10304,21 @@ window.plantFig = function(id, short){
     const d = plantDay();
     switch(id){
 
-      case "batchProd": {            /* متراژ تولید خط بچینگ */
+      case "batchProd": {            /* متراژ تولید؛ روی کاشی به تفکیک هر بچینگ */
+        /* S.opprod رکورد اوپراتور است و machineId بچینگ را دارد،
+           پس تفکیک A و B و C بدون فیلد تازه درمی‌آید. */
+        const per = bPlants().map(m => ({ L: bLetter(m),
+            v: sumBy(S.opprod.filter(x => x.machineId === m.id && x.date === d), x => +x.volume || 0) }))
+          .filter(x => x.L && x.v > 0)
+          .sort((a,b) => a.L < b.L ? -1 : 1);
+        /* جمع از همان جایی می‌آید که تفکیک، وگرنه دو عدد روی یک صفحه
+           نمی‌خوانند. فقط اگر اوپراتورها چیزی ثبت نکرده باشند، S.prod. */
         const P = S.prod.filter(x => x.date === d);
-        return P.length ? _m3(sumBy(P, x => x.volume), short) : null;
+        const tot = per.length ? sumBy(per, x => x.v)
+                  : (P.length ? sumBy(P, x => x.volume) : null);
+        if(short) return tot ? _m3(tot, true) : null;
+        if(per.length > 1) return per.map(x => x.L + "\u00a0" + _fa(Math.round(x.v))).join("\u2002");
+        return tot ? _m3(tot, false) : null;
       }
 
       case "batchOps": {             /* اپراتورهای بچینگ که آن روز حاضر بودند */
