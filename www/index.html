@@ -799,6 +799,67 @@ body:has(.plant-home) #micFab{bottom:calc(136px + var(--sa-bot))}
   font-size:11px;color:rgba(234,240,248,.62);pointer-events:none}
 @media(prefers-reduced-motion:reduce){.pphoto .lb,.pphoto .sh{transition:none}
   .pphoto .lb:active{transform:translate(-50%,0)}}
+
+/* ============ مقیاس واحد کنترل‌ها — نسخه ۲.۱۴ ============
+   پیش از این ۴۷۴ دکمهٔ اپ ۲۰ ارتفاع، ۱۷ padding، ۷ شعاع و ۷ اندازهٔ قلم
+   داشتند، چون ۱۴ قاعدهٔ موضعی هرکدام اندازهٔ خودش را تعریف کرده بود.
+   از اینجا همه از سه اندازه می‌آیند و هیچ قاعدهٔ موضعی اندازه نمی‌سازد.
+
+     ریز   ۳۶  ۸/۱۲   ۱۳  — کنترل فشرده داخل ردیف و جدول
+     میانه ۴۴  ۱۰/۱۶  ۱۴  — پیش‌فرض همه‌جا، و کف لمس
+     درشت  ۵۲  ۱۴/۲۰  ۱۵  — کنش اصلی صفحه
+     قرص   ۳۶  ۸/۱۴   ۱۳  — فیلتر و کلید دوحالته
+   همه روی شبکهٔ ۴ می‌نشینند. */
+:root{
+  --ctl-sm:36px; --ctl-md:44px; --ctl-lg:52px;
+  --ctl-r:10px;  --ctl-r-lg:12px;
+}
+.card button, #main button, nav button, .hbar button, #domBar button, #swBar button{
+  min-height:var(--ctl-md); padding:10px 16px; font-size:14px;
+  border-radius:var(--ctl-r); line-height:1.4;
+  display:inline-flex; align-items:center; justify-content:center; gap:8px}
+
+/* ریز — جایی که ردیف باید فشرده بماند (#main برای غلبه بر قاعدهٔ پایه) */
+#main .tystep button, #main .lkbtns button, #main .demobar button,
+#main .alb figure button, #main .it button, #main td button, #main th button{
+  min-height:var(--ctl-sm); padding:8px 12px; font-size:13px; border-radius:var(--ctl-r)}
+#main .tystep button{height:auto}
+
+/* درشت — کنش اصلی صفحه */
+#main .mysml button, #main .wznum button, #main .tdbig button.primary{
+  min-height:var(--ctl-lg); padding:14px 20px; font-size:15px; border-radius:var(--ctl-r-lg)}
+#main .wznum button{font-size:20px}
+
+/* قرص — فقط فیلتر و کلید دوحالته، نه دکمهٔ معمولی */
+#main .chip, #main .subchips button, #main .wzmine button, #main .pq,
+nav button, .nvbar .hb{
+  min-height:var(--ctl-sm); padding:8px 14px; font-size:13px; border-radius:999px}
+.nvbar .hb{border-radius:var(--ctl-r); padding:6px 4px; font-size:12px; min-height:var(--ctl-md)}
+
+/* برچسب بلند، دکمه را دوخطی و ناهمتراز می‌کرد */
+#main button{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#main .wrapbtn button, #main .tdbig button{white-space:normal}
+
+/* آیکون‌ها همه‌جا یک اندازه */
+.card button svg, #main button svg, .pq svg, .chip svg{width:18px; height:18px; flex:none}
+.nvbar .hb svg{width:20px; height:20px}
+
+/* دکمهٔ فقط‌آیکون مربع می‌ماند، نه کشیده */
+.icon-btn, button.x{min-height:var(--ctl-md); width:var(--ctl-md); padding:0}
+
+/* ورودی‌ها هم‌قد دکمه‌ها */
+#main input:not([type=checkbox]):not([type=radio]), #main select, #main textarea{
+  min-height:var(--ctl-md); border-radius:var(--ctl-r); font-size:14px}
+#main textarea{min-height:88px; padding:10px 12px}
+
+/* فهرست بلند گزینه‌ها = شبکهٔ یکسان، نه قرص‌های نامرتب.
+   تا ۶ گزینه قرص می‌ماند (فیلتر)، بیشتر از آن منوی صفحه است. */
+#main .chips.many{display:grid; grid-template-columns:repeat(2,1fr); gap:8px; overflow:visible}
+#main .chips.many .chip{
+  width:100%; min-height:var(--ctl-md); padding:10px 12px; border-radius:var(--ctl-r);
+  font-size:13px; justify-content:center; text-align:center;
+  white-space:normal; line-height:1.35; overflow:hidden}
+@media (min-width:600px){#main .chips.many{grid-template-columns:repeat(3,1fr)}}
 </style>
 </head>
 <body>
@@ -1474,7 +1535,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.13.2";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.14.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -1894,7 +1955,13 @@ function rFocusKey(el){
 /* کارت گزارش راه‌اندازی در تنظیمات */
 function render(){
   if(!BOOT.done) BOOT.renders++;
-  setTimeout(()=>{try{fillPlantFigs()}catch(e){}},0);   /* عددهای نقشه پس از هر رندر */
+  /* پس از رسم: عددهای نقشه، و یکدست‌کردن فهرست‌های بلند */
+  setTimeout(()=>{
+    try{fillPlantFigs()}catch(e){}
+    try{document.querySelectorAll("#main .chips").forEach(c=>{
+      c.classList.toggle("many", c.querySelectorAll("button.chip").length>6);
+    })}catch(e){}
+  },0);
   if(uOn()&&!ME){ showLock(); return; }
   const _fa=document.activeElement, _fk=rTyping()?rFocusKey(_fa):null;
   const _fs=_fk&&_fa.setSelectionRange?[_fa.selectionStart,_fa.selectionEnd]:null;
@@ -10264,17 +10331,6 @@ function vHome(){
            `<b>${u.word}</b><i data-fig="${u.id}">—</i></button>`;
   }).join("");
 
-  const TILE=[["batchOps","پرسنل بچینگ","driver"],["dispatch","برنامه بار","mixer"],
-              ["drivers","رانندگان","driver"],["machines","ماشین‌آلات","mixer"],
-              ["dump","کمپرسی و تریلی","dump"],["pumpReport","پمپ‌ها","pump"],
-              ["washHome","کارواش و محوطه","wash"],["materials","مصالح","silo"],
-              ["batchProd","بچینگ","batch"]];
-  const seen=new Set(UNITS.map(u=>u.id));
-  const tiles=TILE.filter(([id])=>seen.has(id)).map(([id,n,ob])=>
-    `<button class="ptile" data-plant="${id}" aria-label="${n}">`+
-    `<svg aria-hidden="true"><use href="#t-${ob}"/></svg><b>${n}</b>`+
-    `<i data-fig="${id}">—</i></button>`).join("");
-
   return `<section class="hm" aria-label="نمای کارخانه سبحان بتن">
     <div class="pphoto">
       <img src="${PLANT_PHOTO}" alt="نمای کارخانه بتن سبحان: شش سیلو، تراک‌میکسر و کمپرسی" draggable="false">
@@ -10285,9 +10341,8 @@ function vHome(){
       ${labels}
       <div class="cap">روی هر واحد بزن</div>
     </div>
-    <div class="card"><h3>بخش‌ها</h3><div class="ptiles">${tiles}</div></div>
     <div class="pq-wrap"><div class="pq-row">${plantChips()}</div></div>
-    <div class="fab-gap" style="height:96px"></div>
+    <div class="fab-gap"></div>
   </section>`;
 }
 /* عددهای روی نقشه و کاشی‌ها. تا وقتی plantFig چیزی برنگرداند، خط تیره می‌ماند
