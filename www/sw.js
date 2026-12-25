@@ -4,13 +4,12 @@
    با هر انتشار، APP_VERSION را با APP_BUILD در index.html یکی نگه دار؛
    t-version.js همین را می‌پاید. اگر عقب بماند، مرورگر نسخه‌ی قدیمی را
    از کش می‌دهد و اصلاحات دیده نمی‌شود. */
-const APP_VERSION='2.12.0';
+const APP_VERSION='2.13.1';
 const CACHE='sobhan-v'+APP_VERSION;
 
 const PRECACHE=['./','./index.html','./manifest.json',
  './icons/icon-180.png','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-512.png',
- './fonts/vazir-ar-400.woff2','./fonts/vazir-ar-500.woff2','./fonts/vazir-ar-700.woff2','./fonts/vazir-ar-800.woff2',
- './fonts/vazir-la-400.woff2','./fonts/vazir-la-500.woff2','./fonts/vazir-la-700.woff2','./fonts/vazir-la-800.woff2'];
+ './fonts/estedad-ar.woff2','./fonts/estedad-la.woff2'];
 
 /* هرگز کش نشوند: sobhan-ai، sobhan-sync، sobhan-gps، بله و کاشی نقشه */
 const NEVER=[/:8787\b/,/:8788\b/,/:8789\b/,/:8790\b/,/\/api\//,/tile\.openstreetmap\.org/,/\/backup\b/,/\/health\b/,/\/ask\b/];

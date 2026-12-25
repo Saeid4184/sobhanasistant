@@ -27,14 +27,14 @@ GF = ('<link rel="preconnect" href="https://fonts.googleapis.com">\n'
 
 AR = 'U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0898-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+204F,U+2E41,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC'
 LA = 'U+0000-00FF,U+2000-206F,U+2113,U+2122,U+2190-21BB,U+2212,U+2215,U+FEFF,U+FFFD'
-ff = []
-for w in (400, 500, 700, 800):
-    ff.append('@font-face{font-family:Vazirmatn;font-style:normal;font-weight:%d;font-display:swap;'
-              'src:url(fonts/vazir-la-%d.woff2) format("woff2");unicode-range:%s}' % (w, w, LA))
-    ff.append('@font-face{font-family:Vazirmatn;font-style:normal;font-weight:%d;font-display:swap;'
-              'src:url(fonts/vazir-ar-%d.woff2) format("woff2");unicode-range:%s}' % (w, w, AR))
+ff = [
+    '@font-face{font-family:Estedad;font-style:normal;font-weight:100 900;font-display:swap;'
+    'src:url(fonts/estedad-ar.woff2) format("woff2");unicode-range:%s}' % AR,
+    '@font-face{font-family:Estedad;font-style:normal;font-weight:100 900;font-display:swap;'
+    'src:url(fonts/estedad-la.woff2) format("woff2");unicode-range:%s}' % LA,
+]
 
-HEAD = ('<!-- فونت محلی: نه CDN، نه نیاز به اینترنت. زیرمجموعه‌ی عربی و لاتین جدا هستند -->\n'
+HEAD = ('<!-- فونت محلی: استعداد، متغیر. دو فایل برای همهٔ وزن‌ها، بدون CDN -->\n'
         '<style>\n' + '\n'.join(ff) + '\n</style>\n\n'
         '<!-- ===== PWA و iOS ===== -->\n'
         '<link rel="manifest" href="manifest.json">\n'
