@@ -792,8 +792,9 @@ body:has(.plant-home) #micFab{bottom:calc(136px + var(--sa-bot))}
   background:rgba(8,16,27,.86);border:1px solid rgba(255,255,255,.16);
   transition:transform .14s var(--ease),background .14s var(--ease)}
 .pphoto .lb:active{transform:translate(-50%,1px) scale(.97);background:rgba(8,16,27,.95)}
-.pphoto .lb b{font-size:12px;font-weight:500;color:#f2f6fb;line-height:1.35;white-space:nowrap}
-.pphoto .lb i{font-style:normal;font-size:11px;color:#b9c7d8;line-height:1.35;white-space:nowrap}
+.pphoto .lb b{font-size:12px;font-weight:500;color:#f2f6fb;line-height:1.3;white-space:nowrap}
+.pphoto .lb i{font-style:normal;font-size:11px;color:#b9c7d8;line-height:1.3;
+  max-width:104px;white-space:nowrap;text-align:center;overflow-wrap:anywhere}
 .pphoto .cap{position:absolute;inset-inline:10px;bottom:8px;text-align:center;
   font-size:11px;color:rgba(234,240,248,.62);pointer-events:none}
 @media(prefers-reduced-motion:reduce){.pphoto .lb,.pphoto .sh{transition:none}
@@ -1473,7 +1474,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.13.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.13.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -10255,7 +10256,7 @@ function vHome(){
     const b=box(u.id); if(!b) return "";
     const cx=(b.x+b.w/2)/VBW*100;
     const top=u.at==="above";
-    const yPx=(top? b.y-14 : b.y+b.h+12) + (u.dy*20);
+    const yPx=(top? b.y-14 : b.y+b.h+12) + (u.dy*22);
     const y=yPx/VBH*100;
     const side=top?"bottom":"top";
     const pos=top? `bottom:${(100-y).toFixed(2)}%` : `top:${y.toFixed(2)}%`;
@@ -10291,12 +10292,112 @@ function vHome(){
 }
 /* عددهای روی نقشه و کاشی‌ها. تا وقتی plantFig چیزی برنگرداند، خط تیره می‌ماند
    تا عددِ ساختگی نشان داده نشود. */
-window.plantFig  = window.plantFig  || (()=>null);   // عدد هر بخش
+/* ===== عددهای روی نقشه، از دادهٔ خودِ اپ =====
+   پنجره: روز گذشته. اگر برای آن روز رکوردی نباشد، null برمی‌گردد و
+   خط تیره می‌ماند — عدد ساختگی یا صفرِ گمراه‌کننده نشان داده نمی‌شود. */
+function plantDay(){ return addDays(todayISO(),-1); }
+const _fa = n => faNum(n);
+const _m3 = (v, short) => v ? _fa(Math.round(v)) + (short ? "" : " مترمکعب") : null;
+
+window.plantFig = function(id, short){
+  try{
+    const d = plantDay();
+    switch(id){
+
+      case "batchProd": {            /* متراژ تولید خط بچینگ */
+        const P = S.prod.filter(x => x.date === d);
+        return P.length ? _m3(sumBy(P, x => x.volume), short) : null;
+      }
+
+      case "batchOps": {             /* اپراتورهای بچینگ که آن روز حاضر بودند */
+        const ops = S.contacts.filter(c => c.active !== false && roleOf(c) === "اپراتور بچینگ");
+        if(!ops.length) return null;
+        const A = S.att.filter(x => x.date === d && x.status === "حاضر");
+        if(short || !A.length) return _fa(ops.length) + " نفر";
+        const here = ops.filter(c => A.some(x => x.contactId === c.id)).length;
+        return _fa(here) + " از " + _fa(ops.length) + " نفر";
+      }
+
+      case "materials": {            /* پر و خالیِ شش سیلو، آخرین آمار تا آن روز */
+        let full = 0, low = 0, seen = 0;
+        for(const [code, , cap] of SILOS){
+          const rows = S.silos.filter(x => x.silo === code && x.date <= d)
+                              .sort((a,b) => a.date < b.date ? 1 : -1);
+          if(!rows.length) continue;
+          seen++;
+          const pct = cap ? (+rows[0].qty || 0) / cap * 100 : null;
+          if(pct == null) continue;
+          if(pct <= 15) low++; else full++;
+        }
+        if(!seen) return null;
+        if(short) return low ? _fa(low) + " کم" : "پر";
+        return low ? _fa(full) + " پر، " + _fa(low) + " کم" : _fa(full) + " سیلو پر";
+      }
+
+      case "dispatch": {             /* بارِ اعزام‌شدهٔ آن روز */
+        const T = S.trips.filter(x => x.date === d);
+        if(!T.length) return null;
+        const v = sumBy(T, x => x.volume);
+        return v ? _m3(v, short) : _fa(T.length) + " بار";
+      }
+
+      case "pumpReport": {           /* متراژ و شمار مقاطع بتن‌ریزی */
+        const R = S.pumpjobs.filter(x => x.date === d);
+        if(!R.length) return null;
+        const secs = new Set(R.map(x => x.section).filter(Boolean)).size;
+        const v = sumBy(R, x => x.m3);
+        const head = v ? _m3(v, short) : _fa(R.length) + " نوبت";
+        return short ? head : head + (secs ? "، " + _fa(secs) + " مقطع" : "");
+      }
+
+      case "washHome": {             /* خودروهای شسته‌شده */
+        const W = S.washes.filter(x => x.date === d);
+        return W.length ? _fa(W.length) + " خودرو" : null;
+      }
+
+      case "machines": {             /* سرویس میکسرها، بدون کمپرسی */
+        const T = S.trips.filter(x => x.date === d && x.machineId && !isDump(x.machineId));
+        return T.length ? _fa(T.length) + " سرویس" : null;
+      }
+
+      case "drivers": {              /* رانندگان فعال و حاضرِ آن روز */
+        const all = drivers();
+        if(!all.length) return null;
+        const A = S.att.filter(x => x.date === d);
+        if(short || !A.length) return _fa(all.length) + " نفر";
+        const here = all.filter(c => A.some(x => x.contactId === c.id && x.status === "حاضر")).length;
+        return _fa(here) + " از " + _fa(all.length) + " نفر";
+      }
+
+      case "dump": {                 /* سرویس مصالح ورودی از معدن */
+        const T = S.trips.filter(x => x.date === d && x.machineId && isDump(x.machineId));
+        if(T.length) return _fa(T.length) + " سرویس";
+        const R = S.receipts.filter(x => x.date === d);
+        return R.length ? _fa(R.length) + " بارنامه" : null;
+      }
+    }
+  }catch(e){ }
+  return null;
+};
+
+/* درصد پر بودن هر سیلو، برای نسخهٔ نقشهٔ کشیده‌شده */
+window.plantSilo = function(code){
+  try{
+    const row = (SILOS.find(x => x[0] === code) || [])[2];
+    const rows = S.silos.filter(x => x.silo === code && x.date <= plantDay())
+                        .sort((a,b) => a.date < b.date ? 1 : -1);
+    if(!rows.length || !row) return null;
+    return Math.max(0, Math.min(100, (+rows[0].qty || 0) / row * 100));
+  }catch(e){ return null; }
+};
+
+window.plantFig  = window.plantFig  || (()=>null);
 window.plantSilo = window.plantSilo || (()=>null);   // درصد پر بودن هر سیلو
 window.plantLive = window.plantLive || (()=>null);   // کدام بچینگ الان کار می‌کند
 function fillPlantFigs(){
   document.querySelectorAll("[data-fig]").forEach(el=>{
-    let v=null; try{ v=window.plantFig(el.dataset.fig); }catch(e){}
+    const onMap = !!el.closest(".pphoto");
+    let v=null; try{ v=window.plantFig(el.dataset.fig, onMap); }catch(e){}
     const t=(v===null||v===undefined||v==="")?"—":String(v);
     if(el.tagName.toLowerCase()!=="text"){ el.textContent=t; return; }
     /* روی نقشه جا تنگ است: عدد بلند به دو خط می‌شکند */
