@@ -1543,7 +1543,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.15.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.16.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -7332,7 +7332,7 @@ function vOps(){const {f,t}=repRange(), RA=S.opprod.filter(x=>inR(x.date,f,t)), 
   return `${repChips()}
   ${xrefCard(f,t)}
   <div class="card"><h3>ثبت تولید اوپراتور</h3>
-   ${plants.length?`<div class="grid2"><div><label>تاریخ</label>${jdate("opd",t)}</div><div><label>شیفت</label><select id="opsh"><option>روز</option><option>شب</option></select></div>
+   ${plants.length?`<div class="grid2"><div><label>تاریخ</label>${jdate("opd",t)}</div><div><label>شیفت</label><select id="opsh">${["روز","شب"].map(o=>`<option ${o===shShift(["روز","شب"])?"selected":""}>${o}</option>`).join("")}</select></div>
     <div><label>دستگاه بچینگ</label><select id="opm">${mOpts(["بچینگ"])}</select></div><div><label>اوپراتور</label><select id="opc">${cOpts()}</select></div>
     <div><label>تولید (م³)</label><input id="opv" type="text" inputmode="decimal"></div><div><label>عیار</label><input id="opg" list="opgl"><datalist id="opgl">${S.mixes.map(x=>`<option value="${esc(x.grade)}">`).join("")}</datalist></div></div>
     <div class="row" style="margin-top:9px"><button class="primary" id="addOp">ثبت تولید</button></div>
@@ -12241,7 +12241,8 @@ async function shSave(sh){
   if(ownW()&&prev&&prev.by&&prev.by!==meId()){ try{ tdToast("این برگه از شما نیست."); }catch(e){} return []; }
   if(ME&&!sh.by){ sh.by=meId(); sh.byName=meName(); }
   if(prev){ sh.hist=(prev.hist||[]).concat([{at:Date.now(),by:meId(),name:meName()}]).slice(-20); }
-  sh.at=Date.now(); const i=S.sheets.findIndex(x=>x.id===sh.id); if(i<0) S.sheets.push(sh); else S.sheets[i]=sh;
+  sh.at=Date.now(); shRemember(sh);
+  const i=S.sheets.findIndex(x=>x.id===sh.id); if(i<0) S.sheets.push(sh); else S.sheets[i]=sh;
   await persist("sheets"); const msgs=await shApply(sh); render(); return msgs; }
 /* ===== پاک‌سازی فرم‌های برداشته‌شده — نسخه ۱.۷.۳ =====
    پنج فرم (بارنامه، خروج نخاله، مجوز سایه، پرسنل ماهانه، برگه مرخصی) از اپ
@@ -13620,9 +13621,51 @@ function tdField(id,f,v){ v=v==null?"":v; const t=f.t.split(":")[0], ex=f.t.spli
   if(t==="num") return `<input id="${id}" value="${esc(v)}" inputmode="decimal">`;
   if(t==="time") return `<input id="${id}" value="${esc(v)}" placeholder="۰۸:۳۰" inputmode="numeric" data-mask="time">`;
   return `<input id="${id}" value="${esc(v)}" ${f.dl?`list="dl_${f.dl}"`:""} autocomplete="off">`; }
-function shNew(k,d){ const K=SK[k]; const meta={};
-  for(const f of K.meta) meta[f.k]=f.k==="ym"?lastYM():(f.t==="sel"?f.o[0]:"");
+/* ===== پیش‌فرض فرم‌ها — کمتر کردن ورود اطلاعات =====
+   فرم خالی باز می‌شد و هر بار باید دستگاه، اپراتور، شیفت و نام پروژه از
+   نو انتخاب می‌شد، با اینکه معمولاً همان دفعهٔ قبل است. حالا آخرین مقدارِ
+   هر فیلد به‌ازای هر فرم نگه داشته می‌شود و فرم بعدی با همان باز می‌شود.
+   فقط فیلدهای هویتی: دستگاه، شخص، انتخابی و متنِ دارای فهرست.
+   هرگز عدد، تاریخ، ساعت و توضیح — پیش‌فرضِ عدد یعنی ثبت رقم غلط. */
+const SH_FILL=f=>{const t=String(f.t||"").split(":")[0];
+  return t==="mach"||t==="con"||t==="sel"||(t!=="num"&&t!=="area"&&t!=="jd"&&t!=="time"&&!!f.dl);};
+/* دستگاه استثناست: اگر اشتباه بماند، خرابی یا تولید به نام ماشین دیگری
+   ثبت می‌شود — این از تایپ‌کردن بدتر است. پس فقط وقتی پیش‌فرض می‌گیرد
+   که کارخانه فقط یک دستگاه از آن نوع داشته باشد، یعنی اصلاً حدس نباشد. */
+function shOnlyMach(f){ const ex=String(f.t||"").split(":")[1];
+  const types=ex?ex.split(","):null;
+  const L=(S.machines||[]).filter(m=>m.status!=="حذف"&&(!types||types.indexOf(m.type)>=0));
+  return L.length===1?String(L[0].code||L[0].name||""):""; }
+const shLast=()=>{try{return LS.get("shLast",{})||{}}catch(e){return {}}};
+function shRemember(sh){ try{
+  const K=SK[sh.kind]; if(!K) return; const M=shLast(), put=(f,v)=>{
+    if(!SH_FILL(f)) return; v=v==null?"":String(v); if(!v) return;
+    M[sh.kind+"."+f.k]=v; };
+  (K.meta||[]).forEach(f=>put(f,(sh.meta||{})[f.k]));
+  const r=(sh.rows||[])[0]||{}; (K.cols||[]).forEach(f=>put(f,r[f.k]));
+  LS.set("shLast",M);
+}catch(e){} }
+/* شیفت از ساعت حدس زده می‌شود، نه همیشه گزینه‌ی اول. */
+const shShift=o=>{const h=new Date().getHours(), night=h>=19||h<7;
+  const hit=o.find(x=>night?/شب/.test(x):/روز|صبح/.test(x)); return hit||o[0];};
+function shNew(k,d){ const K=SK[k]; const meta={}; const M=shLast();
+  const def=(f,base)=>{
+    if(String(f.t||"").split(":")[0]==="mach") return shOnlyMach(f)||base;
+    const v=M[k+"."+f.k];
+    return (v&&SH_FILL(f)&&(f.t!=="sel"||f.o.indexOf(v)>=0))?v:base; };
+  for(const f of K.meta){
+    const base = f.k==="ym" ? lastYM()
+      : (f.t==="sel" ? (f.o.some(x=>/شب/.test(x))&&f.o.some(x=>/روز|صبح/.test(x))?shShift(f.o):f.o[0]) : "");
+    meta[f.k]=def(f,base);
+  }
   const rows=K.fixed?K.fixed():K.prefill?K.prefill():[{}];
+  /* فقط ردیف اول و فقط اگر خالی است؛ ردیف‌های از پیش پرشده دست نمی‌خورند. */
+  if(rows.length&&rows[0]&&typeof rows[0]==="object"){
+    for(const f of (K.cols||[])){
+      if(rows[0][f.k]!=null&&rows[0][f.k]!=="") continue;
+      const v=def(f,""); if(v) rows[0][f.k]=v;
+    }
+  }
   return {id:uid(),kind:k,date:d,meta,rows,src:"manual"}; }
 function shOpen(dr){ shDraft=JSON.parse(JSON.stringify(dr)); shRender(); try{ LS.set("shDraftSave",{at:Date.now(),d:shDraft}); }catch(_){} }
 /* ستون‌های اداری (adv) برای کسی که فقط گزارش خودش را می‌نویسد نشان داده نمی‌شوند؛
