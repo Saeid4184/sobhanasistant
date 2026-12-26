@@ -108,6 +108,7 @@ nav#subnav:empty{display:none}
 /* ===== نوار مسیر، به‌جای نوار تب‌های بالای صفحه ===== */
 nav#nav{display:flex;align-items:center;gap:8px;overflow:visible;padding:0 12px 10px;flex-wrap:nowrap}
 nav#nav:empty{display:none}
+#main{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
 .crumb-b{flex:0 0 auto;background:var(--surface2);border:1px solid var(--line);color:var(--text);
   border-radius:11px;padding:8px 13px;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
 .crumb-b:active{background:var(--line)}
@@ -631,9 +632,11 @@ input,select,textarea{font-size:16px}   /* زیر ۱۶ پیکسل، Safari هن�
 .nvbar .hb.on{color:var(--brand)}
 .nvbar .hb:active{background:rgba(255,255,255,.1)}
 .nvbar .hb.mid{flex:0 0 auto;margin-top:-20px;color:var(--brand)}
-.nvbar .hb.mid svg{width:26px;height:26px;stroke-width:1.5;stroke:#1d0d00;
+/* --grad حالا یک رنگ ساده است، نه گرادیان؛ با background-image نامعتبر
+   می‌شد و دایره اصلاً رسم نمی‌شد، پس آیکونِ تیره روی نوار تیره می‌ماند. */
+.nvbar .hb.mid svg{width:26px;height:26px;stroke-width:1.5;stroke:var(--brand-ink);
   box-sizing:content-box;padding:11px;border-radius:50%;
-  background-image:var(--grad);box-shadow:none}
+  background:var(--brand);box-shadow:none}
 body:has(.plant-home) #micFab{bottom:calc(136px + var(--sa-bot))}
 
 /* ---------- تراک‌میکسر ----------
@@ -770,7 +773,10 @@ body:has(.plant-home) #micFab{bottom:calc(136px + var(--sa-bot))}
 .ptile{background:linear-gradient(180deg,
   color-mix(in srgb,var(--surface2) 92%,transparent),
   color-mix(in srgb,var(--surface) 92%,transparent))}
-#app,#main,#nav,header{position:relative;z-index:1}
+/* #nav از این فهرست برداشته شد: این قاعده بعد از قاعده‌ی خودش می‌آمد و
+   position:fixed را به relative برمی‌گرداند، پس نوار پیمایش با اسکرول
+   بالا می‌رفت و همیشه در دسترس نبود. */
+#app,#main,header{position:relative;z-index:1}
 @media(prefers-reduced-transparency:reduce){#plantBg{display:none}}
 
 /* ===== عکس کارخانه به‌عنوان نقشه =====
@@ -1265,7 +1271,10 @@ function tabTitle(t){
   return M[3].length>1&&it&&it[1]!==M[1] ? M[1]+" · "+it[1] : M[1]; }
 /* نوار بالای صفحه */
 function crumbHTML(){
-  if(tab==="home") return homeBar();
+  /* در حالت ساده همین چهار کلید در هر صفحه‌ای هستند، نه فقط خانه.
+     پیش از این برای رفتن از «کارها» به «ماهانه» باید اول برمی‌گشتی
+     خانه. برگشت همچنان با دکمه‌ی ‹ بالای صفحه است. */
+  if(tab==="home"||smpOn()) return homeBar();
   const t=tabTitle(tab)||"";
   const deep=navStack.length>0;
   /* نقش‌هایی که صفحه اصلی ندارند (راننده) وقتی تاریخچه خالی است جایی برای
@@ -1543,7 +1552,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.16.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.16.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -10252,20 +10261,21 @@ function plantChips(){
 }
 /* ---- نوار پایین صفحه‌ی اصلی ---- */
 function homeBar(){
-  const it=[`<button class="hb on" data-tab="home">${pqIcon("home")}<span>خانه</span></button>`];
+  const at=t=>tab===t?" on":"";
+  const it=[`<button class="hb${at("home")}" data-tab="home">${pqIcon("home")}<span>خانه</span></button>`];
   if(smpOn()){
     /* حالت ساده = چهار مقصد و بس. «کارها» صف تأیید و جاافتاده‌ها را
        با هم دارد، و گزارش مستقیم همان ماهانهٔ جامع است. بقیهٔ اپ
        دست‌نخورده زیر «بیشتر» می‌ماند. */
-    if(canTab("today")) it.push(`<button class="hb mid" data-tab="today">${pqIcon("plus")}<span>کارها</span></button>`);
-    if(canTab("mrep"))      it.push(`<button class="hb" data-tab="mrep">${pqIcon("rep")}<span>ماهانه</span></button>`);
-    else if(canTab("rep"))  it.push(`<button class="hb" data-tab="rep">${pqIcon("rep")}<span>گزارش</span></button>`);
+    if(canTab("today")) it.push(`<button class="hb mid${at("today")}" data-tab="today">${pqIcon("plus")}<span>کارها</span></button>`);
+    if(canTab("mrep"))      it.push(`<button class="hb${at("mrep")}" data-tab="mrep">${pqIcon("rep")}<span>ماهانه</span></button>`);
+    else if(canTab("rep"))  it.push(`<button class="hb${at("rep")}" data-tab="rep">${pqIcon("rep")}<span>گزارش</span></button>`);
   }else{
   if(canTab("mach"))  it.push(`<button class="hb" data-tab="mach">${pqIcon("mach")}<span>ماشین‌آلات</span></button>`);
   if(canTab("today")) it.push(`<button class="hb mid" data-tab="today">${pqIcon("plus")}<span>امروز</span></button>`);
   if(canTab("batch")) it.push(`<button class="hb" data-tab="batch">${pqIcon("batch")}<span>بچینگ</span></button>`);
   }
-  if(canTab("secs"))  it.push(`<button class="hb" data-tab="secs">${pqIcon("menu")}<span>${smpOn()?"بیشتر":"بخش‌ها"}</span></button>`);
+  if(canTab("secs"))  it.push(`<button class="hb${at("secs")}" data-tab="secs">${pqIcon("menu")}<span>${smpOn()?"بیشتر":"بخش‌ها"}</span></button>`);
   return `<div class="nvbar">${it.join("")}</div>`;
 }
 
