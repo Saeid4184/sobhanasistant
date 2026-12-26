@@ -108,6 +108,7 @@ nav#subnav:empty{display:none}
 /* ===== نوار مسیر، به‌جای نوار تب‌های بالای صفحه ===== */
 nav#nav{display:flex;align-items:center;gap:8px;overflow:visible;padding:0 12px 10px;flex-wrap:nowrap}
 nav#nav:empty{display:none}
+#main{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
 .crumb-b{flex:0 0 auto;background:var(--surface2);border:1px solid var(--line);color:var(--text);
   border-radius:11px;padding:8px 13px;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
 .crumb-b:active{background:var(--line)}
@@ -631,9 +632,11 @@ input,select,textarea{font-size:16px}   /* زیر ۱۶ پیکسل، Safari هن�
 .nvbar .hb.on{color:var(--brand)}
 .nvbar .hb:active{background:rgba(255,255,255,.1)}
 .nvbar .hb.mid{flex:0 0 auto;margin-top:-20px;color:var(--brand)}
-.nvbar .hb.mid svg{width:26px;height:26px;stroke-width:1.5;stroke:#1d0d00;
+/* --grad حالا یک رنگ ساده است، نه گرادیان؛ با background-image نامعتبر
+   می‌شد و دایره اصلاً رسم نمی‌شد، پس آیکونِ تیره روی نوار تیره می‌ماند. */
+.nvbar .hb.mid svg{width:26px;height:26px;stroke-width:1.5;stroke:var(--brand-ink);
   box-sizing:content-box;padding:11px;border-radius:50%;
-  background-image:var(--grad);box-shadow:none}
+  background:var(--brand);box-shadow:none}
 body:has(.plant-home) #micFab{bottom:calc(136px + var(--sa-bot))}
 
 /* ---------- تراک‌میکسر ----------
@@ -770,18 +773,26 @@ body:has(.plant-home) #micFab{bottom:calc(136px + var(--sa-bot))}
 .ptile{background:linear-gradient(180deg,
   color-mix(in srgb,var(--surface2) 92%,transparent),
   color-mix(in srgb,var(--surface) 92%,transparent))}
-#app,#main,#nav,header{position:relative;z-index:1}
+/* #nav از این فهرست برداشته شد: این قاعده بعد از قاعده‌ی خودش می‌آمد و
+   position:fixed را به relative برمی‌گرداند، پس نوار پیمایش با اسکرول
+   بالا می‌رفت و همیشه در دسترس نبود. */
+#app,#main,header{position:relative;z-index:1}
 @media(prefers-reduced-transparency:reduce){#plantBg{display:none}}
 
 /* ===== عکس کارخانه به‌عنوان نقشه =====
    خطوط دور هر واحد مو هستند، نه هاله. هیچ‌چیز نمی‌تپد. */
+/* قاب تا ۷۲٪ عکس کوتاه شده: پایینِ آن فقط آسفالت خالی است و
+   صفحه را بی‌جهت بلند می‌کرد. لایه‌ها نسبت کامل عکس را نگه می‌دارند،
+   پس هیچ نقطهٔ کلیک یا برچسبی جابه‌جا نمی‌شود — فقط قاب می‌برد. */
 .pphoto{position:relative;border-radius:16px;overflow:hidden;margin-bottom:12px;
+  aspect-ratio:640/1000;
   border:1px solid var(--line);box-shadow:var(--raise);background:#0d1724}
 .pphoto>img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
-.pphoto .ov{position:absolute;inset:0;width:100%;height:100%}
-.pphoto .shade{position:absolute;inset:0;pointer-events:none;
+.pphoto .ov{position:absolute;top:0;left:0;width:100%;aspect-ratio:640/1387;height:auto}
+.pphoto .shade{position:absolute;top:0;left:0;width:100%;aspect-ratio:640/1387;height:auto;
+  pointer-events:none;
   background:linear-gradient(180deg,rgba(6,14,24,.46) 0%,rgba(6,14,24,0) 26%,
-             rgba(6,14,24,0) 52%,rgba(6,14,24,.52) 78%,rgba(6,14,24,.72) 100%)}
+             rgba(6,14,24,0) 50%,rgba(6,14,24,.46) 66%,rgba(6,14,24,.68) 72%)}
 .pphoto .sh{fill:rgba(255,255,255,.02);stroke:rgba(255,255,255,.42);stroke-width:2;
   transition:stroke .14s var(--ease),fill .14s var(--ease)}
 .pphoto .u:active .sh{stroke:var(--brand);fill:rgba(235,93,30,.14)}
@@ -799,6 +810,67 @@ body:has(.plant-home) #micFab{bottom:calc(136px + var(--sa-bot))}
   font-size:11px;color:rgba(234,240,248,.62);pointer-events:none}
 @media(prefers-reduced-motion:reduce){.pphoto .lb,.pphoto .sh{transition:none}
   .pphoto .lb:active{transform:translate(-50%,0)}}
+
+/* ============ مقیاس واحد کنترل‌ها — نسخه ۲.۱۴ ============
+   پیش از این ۴۷۴ دکمهٔ اپ ۲۰ ارتفاع، ۱۷ padding، ۷ شعاع و ۷ اندازهٔ قلم
+   داشتند، چون ۱۴ قاعدهٔ موضعی هرکدام اندازهٔ خودش را تعریف کرده بود.
+   از اینجا همه از سه اندازه می‌آیند و هیچ قاعدهٔ موضعی اندازه نمی‌سازد.
+
+     ریز   ۳۶  ۸/۱۲   ۱۳  — کنترل فشرده داخل ردیف و جدول
+     میانه ۴۴  ۱۰/۱۶  ۱۴  — پیش‌فرض همه‌جا، و کف لمس
+     درشت  ۵۲  ۱۴/۲۰  ۱۵  — کنش اصلی صفحه
+     قرص   ۳۶  ۸/۱۴   ۱۳  — فیلتر و کلید دوحالته
+   همه روی شبکهٔ ۴ می‌نشینند. */
+:root{
+  --ctl-sm:36px; --ctl-md:44px; --ctl-lg:52px;
+  --ctl-r:10px;  --ctl-r-lg:12px;
+}
+.card button, #main button, nav button, .hbar button, #domBar button, #swBar button{
+  min-height:var(--ctl-md); padding:10px 16px; font-size:14px;
+  border-radius:var(--ctl-r); line-height:1.4;
+  display:inline-flex; align-items:center; justify-content:center; gap:8px}
+
+/* ریز — جایی که ردیف باید فشرده بماند (#main برای غلبه بر قاعدهٔ پایه) */
+#main .tystep button, #main .lkbtns button, #main .demobar button,
+#main .alb figure button, #main .it button, #main td button, #main th button{
+  min-height:var(--ctl-sm); padding:8px 12px; font-size:13px; border-radius:var(--ctl-r)}
+#main .tystep button{height:auto}
+
+/* درشت — کنش اصلی صفحه */
+#main .mysml button, #main .wznum button, #main .tdbig button.primary{
+  min-height:var(--ctl-lg); padding:14px 20px; font-size:15px; border-radius:var(--ctl-r-lg)}
+#main .wznum button{font-size:20px}
+
+/* قرص — فقط فیلتر و کلید دوحالته، نه دکمهٔ معمولی */
+#main .chip, #main .subchips button, #main .wzmine button, #main .pq,
+nav button, .nvbar .hb{
+  min-height:var(--ctl-sm); padding:8px 14px; font-size:13px; border-radius:999px}
+.nvbar .hb{border-radius:var(--ctl-r); padding:6px 4px; font-size:12px; min-height:var(--ctl-md)}
+
+/* برچسب بلند، دکمه را دوخطی و ناهمتراز می‌کرد */
+#main button{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#main .wrapbtn button, #main .tdbig button{white-space:normal}
+
+/* آیکون‌ها همه‌جا یک اندازه */
+.card button svg, #main button svg, .pq svg, .chip svg{width:18px; height:18px; flex:none}
+.nvbar .hb svg{width:20px; height:20px}
+
+/* دکمهٔ فقط‌آیکون مربع می‌ماند، نه کشیده */
+.icon-btn, button.x{min-height:var(--ctl-md); width:var(--ctl-md); padding:0}
+
+/* ورودی‌ها هم‌قد دکمه‌ها */
+#main input:not([type=checkbox]):not([type=radio]), #main select, #main textarea{
+  min-height:var(--ctl-md); border-radius:var(--ctl-r); font-size:14px}
+#main textarea{min-height:88px; padding:10px 12px}
+
+/* فهرست بلند گزینه‌ها = شبکهٔ یکسان، نه قرص‌های نامرتب.
+   تا ۶ گزینه قرص می‌ماند (فیلتر)، بیشتر از آن منوی صفحه است. */
+#main .chips.many{display:grid; grid-template-columns:repeat(2,1fr); gap:8px; overflow:visible}
+#main .chips.many .chip{
+  width:100%; min-height:var(--ctl-md); padding:10px 12px; border-radius:var(--ctl-r);
+  font-size:13px; justify-content:center; text-align:center;
+  white-space:normal; line-height:1.35; overflow:hidden}
+@media (min-width:600px){#main .chips.many{grid-template-columns:repeat(3,1fr)}}
 </style>
 </head>
 <body>
@@ -1199,7 +1271,10 @@ function tabTitle(t){
   return M[3].length>1&&it&&it[1]!==M[1] ? M[1]+" · "+it[1] : M[1]; }
 /* نوار بالای صفحه */
 function crumbHTML(){
-  if(tab==="home") return homeBar();
+  /* در حالت ساده همین چهار کلید در هر صفحه‌ای هستند، نه فقط خانه.
+     پیش از این برای رفتن از «کارها» به «ماهانه» باید اول برمی‌گشتی
+     خانه. برگشت همچنان با دکمه‌ی ‹ بالای صفحه است. */
+  if(tab==="home"||smpOn()) return homeBar();
   const t=tabTitle(tab)||"";
   const deep=navStack.length>0;
   /* نقش‌هایی که صفحه اصلی ندارند (راننده) وقتی تاریخچه خالی است جایی برای
@@ -1210,6 +1285,9 @@ function crumbHTML(){
     ${deep?`<button class="crumb-b" data-navhome="1">⌂ خانه</button>`:`<span style="width:62px"></span>`}`; }
 /* زیربخش‌های منوی جاری، این بار داخل خود صفحه */
 function subChips(){
+  /* در حالت ساده این ردیف لایه‌ی دوم ناوبری بود روی نوار پایین.
+     صفحه‌ی روزانه یک راه ورود دارد، نه دو تا. */
+  if(smpOn()&&tab==="today") return "";
   if(!menuMode()||tab==="home") return "";
   const M=MENUS.find(m=>m[0]===menuOf(tab)); if(!M) return "";
   const subs=mTabs(M); if(subs.length<2) return "";
@@ -1474,7 +1552,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.13.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.16.1";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -1894,7 +1972,6 @@ function rFocusKey(el){
 /* کارت گزارش راه‌اندازی در تنظیمات */
 function render(){
   if(!BOOT.done) BOOT.renders++;
-  setTimeout(()=>{try{fillPlantFigs()}catch(e){}},0);   /* عددهای نقشه پس از هر رندر */
   if(uOn()&&!ME){ showLock(); return; }
   const _fa=document.activeElement, _fk=rTyping()?rFocusKey(_fa):null;
   const _fs=_fk&&_fa.setSelectionRange?[_fa.selectionStart,_fa.selectionEnd]:null;
@@ -5006,15 +5083,27 @@ function vAvailToday(T){ const MD=new Set(domMach().map(m=>m.id)), L=availM().fi
   const nR=rows.filter(x=>x.r&&x.r.k==="ready").length, nSet=rows.filter(x=>x.r).length;
   const abs=rows.filter(x=>x.r&&(x.r.k==="absent"||x.r.k==="leave"));
   const openF=domFaults().filter(x=>x.status!=="fixed");
-  return `<div class="card" id="availToday"><h3>آمادگی ماشین‌آلات ${T===todayISO()?"امروز":jal(T)}</h3>
-   <div class="m">${fa(nR)} آماده از ${fa(L.length)} دستگاه${nSet<L.length?` • ${fa(L.length-nSet)} دستگاه هنوز علامت نخورده`:""}</div>
+  /* پیش از این هر روز باید تک‌تک دستگاه‌ها علامت می‌خوردند. حالت معمول
+     این است که تقریباً همه آماده‌اند، پس یک دکمه همه‌ی علامت‌نخورده‌ها را
+     آماده می‌کند و فقط استثناها دستی عوض می‌شوند. در حالت ساده فهرست
+     بلند هم جمع است تا صفحه‌ی روزانه کوتاه بماند. */
+  const un=L.length-nSet;
+  const head=`<div class="m">${fa(nR)} آماده از ${fa(L.length)} دستگاه${un?` • ${fa(un)} هنوز علامت نخورده`:""}</div>
+   ${un?`<div class="row" style="margin-top:8px"><button class="primary" data-avall="${T}">همه آماده‌اند (${fa(un)} دستگاه)</button></div>`:""}`;
+  const body=`
    <div class="note" style="margin-top:6px">غیبت فقط از همین فهرست ثبت می‌شود: هر دستگاهی که راننده‌اش نیامده را «غیبت راننده» بزن تا در پرونده‌ی همان راننده بنشیند.</div>
    ${SEC_K.filter(k=>rows.some(x=>secByType(x.m.type)===k)).map(k=>{const G=rows.filter(x=>secByType(x.m.type)===k);
      return `<details ${G.length<=14?"open":""} style="margin-top:8px"><summary><b>${secN(k)}</b> (${fa(G.filter(x=>x.r&&x.r.k==="ready").length)} آماده از ${fa(G.length)})</summary>
       ${G.map(x=>`<div class="attrow"><div class="t">${esc(x.m.name)} <span class="m" style="font-weight:400">${esc((drvOfMach(x.m.id)||{}).name||x.m.driver||"بدون راننده ثبت‌شده")}</span></div>
         <select data-avst="${esc(x.code)}|${T}">${["" ].concat(AV_ORDER).map(o=>`<option value="${o}" ${(x.r&&x.r.k)===o||(!x.r&&!o)?"selected":""}>${o?AV_TXT[o]:"— ثبت نشده"}</option>`).join("")}</select></div>`).join("")}</details>`;}).join("")}
    ${abs.length?`<div class="note" style="margin-top:8px;color:var(--bad)">غیبت/مرخصی ثبت‌شده‌ی امروز: ${abs.map(x=>esc(((drvOfMach(x.m.id)||{}).name)||x.m.name)).join("، ")}</div>`:""}
-   ${openF.length?`<div class="row" style="margin-top:9px"><button class="primary" data-fxday="${T}">بستن خرابی‌های برطرف‌شده (${fa(openF.length)} باز)</button></div>`:""}</div>`; }
+   ${openF.length?`<div class="row" style="margin-top:9px"><button class="primary" data-fxday="${T}">بستن خرابی‌های برطرف‌شده (${fa(openF.length)} باز)</button></div>`:""}`;
+  /* در حالت ساده خلاصه و دکمه‌ی انبوه بیرون‌اند و فهرست بلند بسته،
+     تا کار معمول یک ضربه باشد و فهرست فقط برای استثناها باز شود. */
+  return smpOn()
+   ? `<div class="card" id="availToday"><h3>آمادگی ماشین‌آلات ${T===todayISO()?"امروز":jal(T)}</h3>${head}
+       <details style="margin-top:9px"><summary><b>تغییر تک‌تک دستگاه‌ها</b> <span class="m">(${fa(L.length)} دستگاه)</span></summary>${body}</details></div>`
+   : `<div class="card" id="availToday"><h3>آمادگی ماشین‌آلات ${T===todayISO()?"امروز":jal(T)}</h3>${head}${body}</div>`; }
 
 /* ---------- کارگران محوطه و کارواش ---------- */
 const ROLES=["راننده","سرشوفر","کارگر محوطه","کارواش","اپراتور بچینگ","کارگر بچینگ","تعمیرکار","سرپرست کارخانه","دستیار سرپرست کارگاه","مدیریت کارخانه","اپراتور / سایر"];
@@ -7252,7 +7341,7 @@ function vOps(){const {f,t}=repRange(), RA=S.opprod.filter(x=>inR(x.date,f,t)), 
   return `${repChips()}
   ${xrefCard(f,t)}
   <div class="card"><h3>ثبت تولید اوپراتور</h3>
-   ${plants.length?`<div class="grid2"><div><label>تاریخ</label>${jdate("opd",t)}</div><div><label>شیفت</label><select id="opsh"><option>روز</option><option>شب</option></select></div>
+   ${plants.length?`<div class="grid2"><div><label>تاریخ</label>${jdate("opd",t)}</div><div><label>شیفت</label><select id="opsh">${["روز","شب"].map(o=>`<option ${o===shShift(["روز","شب"])?"selected":""}>${o}</option>`).join("")}</select></div>
     <div><label>دستگاه بچینگ</label><select id="opm">${mOpts(["بچینگ"])}</select></div><div><label>اوپراتور</label><select id="opc">${cOpts()}</select></div>
     <div><label>تولید (م³)</label><input id="opv" type="text" inputmode="decimal"></div><div><label>عیار</label><input id="opg" list="opgl"><datalist id="opgl">${S.mixes.map(x=>`<option value="${esc(x.grade)}">`).join("")}</datalist></div></div>
     <div class="row" style="margin-top:9px"><button class="primary" id="addOp">ثبت تولید</button></div>
@@ -10115,6 +10204,12 @@ let PLANT_TABS=[];
 
 /* ---- چیپ‌های دسترسی سریع: آیکن خطی، بدون شکلک ---- */
 const PQ_IC={
+ /* چهار کلید نبود و همه به آیکون پیش‌فرض می‌افتادند، پس در «بیشتر»
+    چند بخش یک شکل دیده می‌شدند. */
+ perf: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+ mrep: '<path d="M8 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-2M9 3h6v3H9zM8 12h8M8 16h5"/>',
+ chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/>',
+ leave:'<path d="M8 3v3M16 3v3M4 9h16M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM9 14l2 2 4-4"/>',
  today:'<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
  batch:'<path d="M6 3h12M7 3v6l-2 3v9h14v-9l-2-3V3M5 16h14"/>',
  mach: '<path d="M14.7 6.3a4 4 0 0 0 5 5L21 21H3l9.7-9.7a4 4 0 0 1 2-4.9z"/>',
@@ -10158,22 +10253,29 @@ const PQ_SIMPLE=[["sms","صف تأیید","sms"],["imp","ورود از فایل"
   ["today","امروز","today"],["rep","گزارش‌ها","rep"]];
 const pqIcon=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${PQ_IC[k]||PQ_IC.mach}</svg>`;
 function plantChips(){
-  return (smpOn()?PQ_SIMPLE:PQ_LIST).filter(([t])=>canTab(t)&&(typeof inCurDom!=="function"||inCurDom(t)))
+  /* در حالت ساده این ردیف تکرار نوار پایین بود، پس نشان داده نمی‌شود:
+     یک صفحه، یک راه. در حالت کامل سر جایش است. */
+  if(smpOn()) return "";
+  return PQ_LIST.filter(([t])=>canTab(t)&&(typeof inCurDom!=="function"||inCurDom(t)))
    .map(([t,n,ic])=>`<button class="pq" data-tab="${t}">${pqIcon(ic)}<span>${n}</span></button>`).join("");
 }
 /* ---- نوار پایین صفحه‌ی اصلی ---- */
 function homeBar(){
-  const it=[`<button class="hb on" data-tab="home">${pqIcon("home")}<span>خانه</span></button>`];
+  const at=t=>tab===t?" on":"";
+  const it=[`<button class="hb${at("home")}" data-tab="home">${pqIcon("home")}<span>خانه</span></button>`];
   if(smpOn()){
-    if(canTab("sms"))   it.push(`<button class="hb" data-tab="sms">${pqIcon("sms")}<span>صف تأیید</span></button>`);
-    if(canTab("today")) it.push(`<button class="hb mid" data-tab="today">${pqIcon("plus")}<span>امروز</span></button>`);
-    if(canTab("rep"))   it.push(`<button class="hb" data-tab="rep">${pqIcon("rep")}<span>گزارش‌ها</span></button>`);
+    /* حالت ساده = چهار مقصد و بس. «کارها» صف تأیید و جاافتاده‌ها را
+       با هم دارد، و گزارش مستقیم همان ماهانهٔ جامع است. بقیهٔ اپ
+       دست‌نخورده زیر «بیشتر» می‌ماند. */
+    if(canTab("today")) it.push(`<button class="hb mid${at("today")}" data-tab="today">${pqIcon("plus")}<span>کارها</span></button>`);
+    if(canTab("mrep"))      it.push(`<button class="hb${at("mrep")}" data-tab="mrep">${pqIcon("rep")}<span>ماهانه</span></button>`);
+    else if(canTab("rep"))  it.push(`<button class="hb${at("rep")}" data-tab="rep">${pqIcon("rep")}<span>گزارش</span></button>`);
   }else{
   if(canTab("mach"))  it.push(`<button class="hb" data-tab="mach">${pqIcon("mach")}<span>ماشین‌آلات</span></button>`);
   if(canTab("today")) it.push(`<button class="hb mid" data-tab="today">${pqIcon("plus")}<span>امروز</span></button>`);
   if(canTab("batch")) it.push(`<button class="hb" data-tab="batch">${pqIcon("batch")}<span>بچینگ</span></button>`);
   }
-  if(canTab("secs"))  it.push(`<button class="hb" data-tab="secs">${pqIcon("menu")}<span>بخش‌ها</span></button>`);
+  if(canTab("secs"))  it.push(`<button class="hb${at("secs")}" data-tab="secs">${pqIcon("menu")}<span>${smpOn()?"بیشتر":"بخش‌ها"}</span></button>`);
   return `<div class="nvbar">${it.join("")}</div>`;
 }
 
@@ -10264,17 +10366,6 @@ function vHome(){
            `<b>${u.word}</b><i data-fig="${u.id}">—</i></button>`;
   }).join("");
 
-  const TILE=[["batchOps","پرسنل بچینگ","driver"],["dispatch","برنامه بار","mixer"],
-              ["drivers","رانندگان","driver"],["machines","ماشین‌آلات","mixer"],
-              ["dump","کمپرسی و تریلی","dump"],["pumpReport","پمپ‌ها","pump"],
-              ["washHome","کارواش و محوطه","wash"],["materials","مصالح","silo"],
-              ["batchProd","بچینگ","batch"]];
-  const seen=new Set(UNITS.map(u=>u.id));
-  const tiles=TILE.filter(([id])=>seen.has(id)).map(([id,n,ob])=>
-    `<button class="ptile" data-plant="${id}" aria-label="${n}">`+
-    `<svg aria-hidden="true"><use href="#t-${ob}"/></svg><b>${n}</b>`+
-    `<i data-fig="${id}">—</i></button>`).join("");
-
   return `<section class="hm" aria-label="نمای کارخانه سبحان بتن">
     <div class="pphoto">
       <img src="${PLANT_PHOTO}" alt="نمای کارخانه بتن سبحان: شش سیلو، تراک‌میکسر و کمپرسی" draggable="false">
@@ -10285,9 +10376,8 @@ function vHome(){
       ${labels}
       <div class="cap">روی هر واحد بزن</div>
     </div>
-    <div class="card"><h3>بخش‌ها</h3><div class="ptiles">${tiles}</div></div>
     <div class="pq-wrap"><div class="pq-row">${plantChips()}</div></div>
-    <div class="fab-gap" style="height:96px"></div>
+    <div class="fab-gap"></div>
   </section>`;
 }
 /* عددهای روی نقشه و کاشی‌ها. تا وقتی plantFig چیزی برنگرداند، خط تیره می‌ماند
@@ -10304,9 +10394,21 @@ window.plantFig = function(id, short){
     const d = plantDay();
     switch(id){
 
-      case "batchProd": {            /* متراژ تولید خط بچینگ */
+      case "batchProd": {            /* متراژ تولید؛ روی کاشی به تفکیک هر بچینگ */
+        /* S.opprod رکورد اوپراتور است و machineId بچینگ را دارد،
+           پس تفکیک A و B و C بدون فیلد تازه درمی‌آید. */
+        const per = bPlants().map(m => ({ L: bLetter(m),
+            v: sumBy(S.opprod.filter(x => x.machineId === m.id && x.date === d), x => +x.volume || 0) }))
+          .filter(x => x.L && x.v > 0)
+          .sort((a,b) => a.L < b.L ? -1 : 1);
+        /* جمع از همان جایی می‌آید که تفکیک، وگرنه دو عدد روی یک صفحه
+           نمی‌خوانند. فقط اگر اوپراتورها چیزی ثبت نکرده باشند، S.prod. */
         const P = S.prod.filter(x => x.date === d);
-        return P.length ? _m3(sumBy(P, x => x.volume), short) : null;
+        const tot = per.length ? sumBy(per, x => x.v)
+                  : (P.length ? sumBy(P, x => x.volume) : null);
+        if(short) return tot ? _m3(tot, true) : null;
+        if(per.length > 1) return per.map(x => x.L + "\u00a0" + _fa(Math.round(x.v))).join("\u2002");
+        return tot ? _m3(tot, false) : null;
       }
 
       case "batchOps": {             /* اپراتورهای بچینگ که آن روز حاضر بودند */
@@ -10434,13 +10536,18 @@ function vSecs(){
     ["rep","گزارش‌های مدیریتی","rep","generalReports"],
     ["dash","داشبورد و هشدارها","dash",null]
   ].filter(x=>canTab(x[0])).map(([t,l,ic,rid])=>`<button ${rid?`data-plant="${rid}"`:`data-tab="${t}"`}>${pqIcon(ic)}${l}</button>`).join("");
-  const onPlant=new Set(PLANT_TABS);
-  ["rep","dash","home","my","secs"].forEach(t=>onPlant.add(t));
-  MENUS.forEach(mn=>{const ts=mTabs(mn).map(t=>t[0]); if(ts.some(t=>onPlant.has(t))) ts.forEach(t=>onPlant.add(t));});
+  /* فقط خودِ تبی که روی عکس کارخانه هست کنار می‌رود، نه کل منوی آن.
+     پیش از این چون «امروز» روی عکس بود، «عملکرد» و «چک‌لیست» هم با
+     منویش حذف می‌شدند و هیچ راهی به آنها نمی‌ماند. */
+  /* «بیشتر» فهرست کامل است، نه باقی‌مانده: هر بخش باید یک راه متنی
+     داشته باشد. عکس کارخانه راه سریع است، نه تنها راه — کسی که دنبال
+     «ماشین‌آلات» می‌گردد نباید مجبور باشد بداند کامیون روی عکس را بزند.
+     فقط مقصدهای خود نوار پایین و میان‌برهای بالا تکرار نمی‌شوند. */
+  const onPlant=new Set(["rep","dash","home","secs","today","my"]);
   const more=TABS.filter(([k])=>!onPlant.has(k)&&canTab(k))
     .map(([k,n])=>`<button data-tab="${k}">${pqIcon(k)}${esc(n)}</button>`).join("");
   return `${quick?`<div class="card"><h3>دسترسی سریع</h3><div class="plant-quick more">${quick}</div></div>`:""}
-    ${more?`<div class="card"><h3>بقیه بخش‌ها</h3><div class="plant-quick more">${more}</div></div>`:""}
+    ${more?`<div class="card"><h3>${smpOn()?"همه بخش‌ها":"بقیه بخش‌ها"}</h3><div class="plant-quick more">${more}</div></div>`:""}
     <div class="card"><h3>نمای کلی کارخانه</h3><div class="note">اطلاعات این بخش‌ها از سوابق ثبت‌شده در نرم‌افزار خوانده می‌شود. برای ورود مستقیم، روی خودِ سیلو یا خودرو در صفحه اصلی بزنید.</div></div>
     <div class="fab-gap"></div>`;
 }
@@ -10656,6 +10763,15 @@ document.addEventListener("click",async e=>{
   if(b.dataset.closeb){ document.getElementById("remBanner").innerHTML=""; return; }
   if(b.dataset.fxseen){ faultSeen=openFaults().map(f=>f.id); LS.set("faultSeen",faultSeen); faultAlarm(); return; }
   if(b.dataset.fxopen){ faultCloseModal(todayISO()); return; }
+  if(b.dataset.avall){ const T=b.dataset.avall;
+    /* فقط علامت‌نخورده‌ها را آماده می‌کند؛ هرچه قبلاً دستی علامت خورده
+       (غیبت، تعمیر، مرخصی) دست نمی‌خورد. */
+    const MD=new Set(domMach().map(m=>m.id));
+    const L=availM().filter(m=>MD.has(m.id)&&!availOf(String(m.code||m.name),T));
+    if(!L.length) return;
+    if(!confirm(`${fa(L.length)} دستگاهِ علامت‌نخورده «آماده» ثبت شود؟ دستگاه‌هایی که قبلاً علامت خورده‌اند دست نمی‌خورند.`)) return;
+    for(const m of L) await availSet(String(m.code||m.name)+"|"+T,"ready");
+    render(); toast(`${fa(L.length)} دستگاه آماده ثبت شد`); return; }
   if(b.dataset.fxday){ faultCloseModal(b.dataset.fxday); return; }
   if(b.dataset.fxsave){ await faultCloseSave(b.dataset.fxsave); return; }
 
@@ -12135,7 +12251,8 @@ async function shSave(sh){
   if(ownW()&&prev&&prev.by&&prev.by!==meId()){ try{ tdToast("این برگه از شما نیست."); }catch(e){} return []; }
   if(ME&&!sh.by){ sh.by=meId(); sh.byName=meName(); }
   if(prev){ sh.hist=(prev.hist||[]).concat([{at:Date.now(),by:meId(),name:meName()}]).slice(-20); }
-  sh.at=Date.now(); const i=S.sheets.findIndex(x=>x.id===sh.id); if(i<0) S.sheets.push(sh); else S.sheets[i]=sh;
+  sh.at=Date.now(); shRemember(sh);
+  const i=S.sheets.findIndex(x=>x.id===sh.id); if(i<0) S.sheets.push(sh); else S.sheets[i]=sh;
   await persist("sheets"); const msgs=await shApply(sh); render(); return msgs; }
 /* ===== پاک‌سازی فرم‌های برداشته‌شده — نسخه ۱.۷.۳ =====
    پنج فرم (بارنامه، خروج نخاله، مجوز سایه، پرسنل ماهانه، برگه مرخصی) از اپ
@@ -13403,25 +13520,47 @@ function tdFullForms(T,Y,tile,pend){ return `
 `; }
 /* حالت ساده: صف تأیید در صدر، فرم‌های اضطراری جلوی چشم، بقیه یک کلیک آن‌طرف‌تر. */
 function tdSimpleForms(T,Y,tile,pend){
+  /* صفحهٔ «کارها» — سه کارت، به ترتیب اولویت کار روزانه:
+       ۱. چه چیزی منتظر تأیید است،
+       ۲. چه چیزی جا افتاده و باید کامل شود (ثبت دستی یا ورود از فایل)،
+       ۳. فرم‌هایی که خودت اضطراری علامت زده‌ای.
+     بقیهٔ راه‌های ورود و بقیهٔ فرم‌ها جمع‌شده‌اند تا باز شوند، نه حذف. */
   const keep=smpForms();
   const dOf=k=>SK[k].mon?lastMonEnd():(SK[k].lag?Y:T);
   const rest=SK_TODAY.filter(k=>keep.indexOf(k)<0&&WCHK.indexOf(k)<0);
+  /* «ناقص» و «منتظر» هر دو یعنی کامل نشده. اگر فقط یکی را می‌گرفتیم،
+     کارت «جا افتاده» می‌گفت چیزی نیست و درست زیرش فرمِ ناقص دیده می‌شد. */
+  const inc=k=>["miss","part","warn"].indexOf(tdTile(k,dOf(k)).st)>=0;
+  const nag=SK_TODAY.filter(k=>!SK[k].week&&!SK[k].mon&&SK_NONAG.indexOf(k)<0&&skUsed(k));
+  const gone=SK_TODAY.filter(k=>(keep.indexOf(k)>=0||nag.indexOf(k)>=0)&&inc(k));
   return `
   <div class="card" style="border-inline-start:1px solid ${pend?"var(--due)":"var(--ok)"}">
-    <h3>صف تأیید — کار روزانه</h3>
-    <div class="note">داده از پیامک پرسنل، فایل اکسل و ربات بله می‌آید؛ کار تو تأیید آن است. ورود دستی فقط برای چیزی که نرسیده.</div>
-    <div class="row" style="margin-top:8px;gap:6px">
-      <button class="${pend?"primary":"ghost"}" data-tab="sms"><svg class=ic><use href=#i-mail /></svg>️ پیامک‌های بررسی‌نشده${pend?" ("+fa(pend)+")":" — چیزی نمانده"}</button>
-      <button class="ghost" data-tab="imp"><svg class=ic><use href=#i-file /></svg> ورود از فایل</button>
+    <h3>منتظر تأیید</h3>
+    ${pend?`<div class="note">داده از پیامک پرسنل، فایل و ربات می‌آید؛ کار تو فقط تأیید آن است.</div>
+      <div class="row" style="margin-top:8px"><button class="primary" data-tab="sms"><svg class=ic><use href=#i-mail /></svg> بررسی ${fa(pend)} پیامک</button></div>`
+     :`<div class="empty">چیزی منتظر تأیید نیست</div>`}</div>
+
+  <div class="card" style="border-inline-start:1px solid ${gone.length?"var(--due)":"var(--ok)"}">
+    <h3>جا افتاده${gone.length?` <span class="tag due">${fa(gone.length)}</span>`:""}</h3>
+    ${gone.length?`<div class="note">این‌ها هنوز نرسیده‌اند. هرکدام را یا دستی ثبت کن یا از فایل وارد کن.</div>
+      <div class="tdgrid" style="margin-top:8px">${gone.map(k=>tile(k,dOf(k))).join("")}</div>
+      <div class="row" style="margin-top:9px">
+        <button class="ghost" data-tab="imp"><svg class=ic><use href=#i-file /></svg> ورود از فایل</button>
+        <button class="ghost" data-td="tmpl"><svg class=ic><use href=#i-book /></svg> گرفتن قالب خالی</button></div>`
+     :`<div class="empty">چیزی جا نیفتاده — همهٔ ورودی‌های این روز رسیده</div>`}</div>
+
+  ${(()=>{const q=keep.filter(k=>gone.indexOf(k)<0); return q.length?`<div class="card"><h3>ثبت سریع</h3>
+    <div class="note">فرم‌هایی که خودت همیشه‌دم‌دست علامت زده‌ای. فهرستشان در تنظیمات ← «حالت ساده» عوض می‌شود.</div>
+    <div class="row" style="margin-top:8px">${q.map(k=>
+      `<button class="ghost" data-td="open" data-k="${k}" data-d="${dOf(k)}">${SK[k].ic} ${esc(SK[k].t)}</button>`).join("")}</div></div>`:"";})()}
+
+  <details class="card"><summary><b>راه‌های دیگر ورود</b> <span class="m">(اکسل، قالب، برنامه بار)</span></summary>
+    <div class="row" style="margin-top:9px">
       <button class="ghost" data-td="xls"><svg class=ic><use href=#i-down /></svg> فایل اکسل روزانه</button>
-      <button class="ghost" data-td="tmpl"><svg class=ic><use href=#i-book /></svg> گرفتن قالب خالی</button>
       <button class="ghost" data-td="tmin"><svg class=ic><use href=#i-down /></svg> ورود یک‌مرحله‌ای از قالب</button>
       <button class="ghost" data-td="planf"><svg class=ic><use href=#i-clip /></svg> برنامه بار (PDF)</button>
-      <button class="ghost" data-td="plant"><svg class=ic><use href=#i-pencil /></svg> برنامه بار (متن پیام)</button>
-    </div></div>
-  <div class="card"><h3>فرم‌های اضطراری</h3>
-    <div class="note">فقط همین‌ها هر روز جلوی چشم‌اند. فهرستشان در تنظیمات ← «حالت ساده» عوض می‌شود.</div>
-    <div class="tdgrid" style="margin-top:8px">${keep.length?keep.map(k=>tile(k,dOf(k))).join(""):`<div class="empty">هیچ فرمی اضطراری علامت نخورده</div>`}</div></div>
+      <button class="ghost" data-td="plant"><svg class=ic><use href=#i-pencil /></svg> برنامه بار (متن پیام)</button></div></details>
+
   <details class="card"><summary><b>همه فرم‌ها</b> <span class="m">(${fa(rest.length)} فرم — هر وقت لازم شد)</span></summary>
     <div class="note" style="margin-top:8px">هیچ‌کدام حذف نشده‌اند. اگر فرمی را هر روز لازم داری، در تنظیمات اضطراری علامتش بزن.</div>
     <div class="tdgrid" style="margin-top:8px">${rest.map(k=>tile(k,dOf(k))).join("")}${WCHK.every(k=>keep.indexOf(k)<0)?wchkTile(T):""}</div></details>`;
@@ -13433,7 +13572,7 @@ function vToday(){ const T=tdDay||todayISO(), Y=addDays(T,-1);
   const miss=SK_TODAY.filter(k=>!SK[k].week&&!SK[k].mon&&SK_NONAG.indexOf(k)<0&&skUsed(k)&&["miss"].includes(tdTile(k,SK[k].lag?Y:T).st)).length;
   const st0=startISO(), early=st0&&T<st0;
   return `<div class="card tdhead">
-    <div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">ورودی‌های ${T===todayISO()?"امروز":jal(T)}</h2>
+    <div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">${smpOn()?(T===todayISO()?"کارهای امروز":"کارهای "+jal(T)):"ورودی‌های "+(T===todayISO()?"امروز":jal(T))}</h2>
       <div class="m">${miss?fa(miss)+" ورودی هنوز نرسیده":"همه‌ی ورودی‌های اصلی رسیده"}${pend?` • ${fa(pend)} پیامک بررسی‌نشده`:""}</div></div>
       <div class="row" style="gap:6px"><button class="ghost" data-td="day" data-v="-1">◀ روز قبل</button>${T!==todayISO()?`<button class="ghost" data-td="day" data-v="0">امروز</button>`:""}<button class="ghost" data-td="day" data-v="1">روز بعد ▶</button></div></div>
     <div class="tdbig">
@@ -13492,9 +13631,51 @@ function tdField(id,f,v){ v=v==null?"":v; const t=f.t.split(":")[0], ex=f.t.spli
   if(t==="num") return `<input id="${id}" value="${esc(v)}" inputmode="decimal">`;
   if(t==="time") return `<input id="${id}" value="${esc(v)}" placeholder="۰۸:۳۰" inputmode="numeric" data-mask="time">`;
   return `<input id="${id}" value="${esc(v)}" ${f.dl?`list="dl_${f.dl}"`:""} autocomplete="off">`; }
-function shNew(k,d){ const K=SK[k]; const meta={};
-  for(const f of K.meta) meta[f.k]=f.k==="ym"?lastYM():(f.t==="sel"?f.o[0]:"");
+/* ===== پیش‌فرض فرم‌ها — کمتر کردن ورود اطلاعات =====
+   فرم خالی باز می‌شد و هر بار باید دستگاه، اپراتور، شیفت و نام پروژه از
+   نو انتخاب می‌شد، با اینکه معمولاً همان دفعهٔ قبل است. حالا آخرین مقدارِ
+   هر فیلد به‌ازای هر فرم نگه داشته می‌شود و فرم بعدی با همان باز می‌شود.
+   فقط فیلدهای هویتی: دستگاه، شخص، انتخابی و متنِ دارای فهرست.
+   هرگز عدد، تاریخ، ساعت و توضیح — پیش‌فرضِ عدد یعنی ثبت رقم غلط. */
+const SH_FILL=f=>{const t=String(f.t||"").split(":")[0];
+  return t==="mach"||t==="con"||t==="sel"||(t!=="num"&&t!=="area"&&t!=="jd"&&t!=="time"&&!!f.dl);};
+/* دستگاه استثناست: اگر اشتباه بماند، خرابی یا تولید به نام ماشین دیگری
+   ثبت می‌شود — این از تایپ‌کردن بدتر است. پس فقط وقتی پیش‌فرض می‌گیرد
+   که کارخانه فقط یک دستگاه از آن نوع داشته باشد، یعنی اصلاً حدس نباشد. */
+function shOnlyMach(f){ const ex=String(f.t||"").split(":")[1];
+  const types=ex?ex.split(","):null;
+  const L=(S.machines||[]).filter(m=>m.status!=="حذف"&&(!types||types.indexOf(m.type)>=0));
+  return L.length===1?String(L[0].code||L[0].name||""):""; }
+const shLast=()=>{try{return LS.get("shLast",{})||{}}catch(e){return {}}};
+function shRemember(sh){ try{
+  const K=SK[sh.kind]; if(!K) return; const M=shLast(), put=(f,v)=>{
+    if(!SH_FILL(f)) return; v=v==null?"":String(v); if(!v) return;
+    M[sh.kind+"."+f.k]=v; };
+  (K.meta||[]).forEach(f=>put(f,(sh.meta||{})[f.k]));
+  const r=(sh.rows||[])[0]||{}; (K.cols||[]).forEach(f=>put(f,r[f.k]));
+  LS.set("shLast",M);
+}catch(e){} }
+/* شیفت از ساعت حدس زده می‌شود، نه همیشه گزینه‌ی اول. */
+const shShift=o=>{const h=new Date().getHours(), night=h>=19||h<7;
+  const hit=o.find(x=>night?/شب/.test(x):/روز|صبح/.test(x)); return hit||o[0];};
+function shNew(k,d){ const K=SK[k]; const meta={}; const M=shLast();
+  const def=(f,base)=>{
+    if(String(f.t||"").split(":")[0]==="mach") return shOnlyMach(f)||base;
+    const v=M[k+"."+f.k];
+    return (v&&SH_FILL(f)&&(f.t!=="sel"||f.o.indexOf(v)>=0))?v:base; };
+  for(const f of K.meta){
+    const base = f.k==="ym" ? lastYM()
+      : (f.t==="sel" ? (f.o.some(x=>/شب/.test(x))&&f.o.some(x=>/روز|صبح/.test(x))?shShift(f.o):f.o[0]) : "");
+    meta[f.k]=def(f,base);
+  }
   const rows=K.fixed?K.fixed():K.prefill?K.prefill():[{}];
+  /* فقط ردیف اول و فقط اگر خالی است؛ ردیف‌های از پیش پرشده دست نمی‌خورند. */
+  if(rows.length&&rows[0]&&typeof rows[0]==="object"){
+    for(const f of (K.cols||[])){
+      if(rows[0][f.k]!=null&&rows[0][f.k]!=="") continue;
+      const v=def(f,""); if(v) rows[0][f.k]=v;
+    }
+  }
   return {id:uid(),kind:k,date:d,meta,rows,src:"manual"}; }
 function shOpen(dr){ shDraft=JSON.parse(JSON.stringify(dr)); shRender(); try{ LS.set("shDraftSave",{at:Date.now(),d:shDraft}); }catch(_){} }
 /* ستون‌های اداری (adv) برای کسی که فقط گزارش خودش را می‌نویسد نشان داده نمی‌شوند؛
@@ -18697,7 +18878,7 @@ render(); load();
   (async function(){
     for(let i=0;i<60 && typeof TABS==="undefined";i++) await new Promise(r=>setTimeout(r,200));
     if(typeof TABS==="undefined") return;
-    if(!TABS.some(t=>t[0]==="secs")) TABS.push(["secs","بخش‌ها"]);
+    if(!TABS.some(t=>t[0]==="secs")) TABS.push(["secs",(typeof smpOn==="function"&&smpOn())?"بیشتر":"بخش‌ها"]);
     if(typeof UROLES!=="undefined") for(const r of ["manager","boss"]){
       const R=UROLES[r]; if(R&&Array.isArray(R.tabs)&&R.tabs.indexOf("secs")<0) R.tabs.push("secs");
     }
@@ -18847,6 +19028,43 @@ render(); load();
     if(!d) return;
     n.scrollLeft+=d; e.preventDefault();
   },{passive:false,capture:true});
+})();
+</script>
+<script>
+/* «render» در چند جای این فایل دوباره تعریف می‌شود، پس قلاب‌زدن به آن
+   شکننده است. به‌جایش خودِ #main پاییده می‌شود: هر بار محتوایش عوض شد
+   (یعنی هر رفتن به صفحه‌ای)، دو کار انجام می‌شود:
+     ۱. فهرست بیش از ۶ گزینه به شبکهٔ یکسان تبدیل می‌شود،
+     ۲. عددهای نقشهٔ کارخانه پر می‌شوند.
+   عددها گاهی چند ثانیه دیرتر از رسم آماده می‌شوند (خواندن پایگاه داده)،
+   پس با فاصلهٔ فزاینده تا حدود ۲۳ ثانیه دوباره تلاش می‌شود و به محض
+   پرشدن می‌ایستد. ناظر فقط childList و بدون subtree است و این پاس‌ها
+   کلاس و متنِ عناصر درونی را عوض می‌کنند، پس خودش را صدا نمی‌زند. */
+(function(){
+  var WAIT=[200,300,450,700,1000,1500,2000,2500,3000,3500,4000,4000], timer=null;
+  function tidy(){
+    try{document.querySelectorAll("#main .chips").forEach(function(c){
+      c.classList.toggle("many", c.querySelectorAll("button.chip").length>6);
+    })}catch(e){}
+  }
+  function figs(){
+    if(timer){ clearTimeout(timer); timer=null; }
+    var step=0;
+    (function fill(){
+      try{ fillPlantFigs(); }catch(e){}
+      var els=document.querySelectorAll(".pphoto [data-fig]"), pending=!els.length;
+      for(var i=0;i<els.length && !pending;i++)
+        if((els[i].textContent||"").indexOf("\u2014")>=0) pending=true;
+      if(pending && step<WAIT.length) timer=setTimeout(fill, WAIT[step++]);
+    })();
+  }
+  function pass(){ tidy(); figs(); }
+  (function start(){
+    var m=document.getElementById("main");
+    if(!m){ setTimeout(start,200); return; }
+    new MutationObserver(pass).observe(m,{childList:true});
+    pass();
+  })();
 })();
 </script>
 </body>
