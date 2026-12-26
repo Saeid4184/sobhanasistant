@@ -1276,6 +1276,9 @@ function crumbHTML(){
     ${deep?`<button class="crumb-b" data-navhome="1">⌂ خانه</button>`:`<span style="width:62px"></span>`}`; }
 /* زیربخش‌های منوی جاری، این بار داخل خود صفحه */
 function subChips(){
+  /* در حالت ساده این ردیف لایه‌ی دوم ناوبری بود روی نوار پایین.
+     صفحه‌ی روزانه یک راه ورود دارد، نه دو تا. */
+  if(smpOn()&&tab==="today") return "";
   if(!menuMode()||tab==="home") return "";
   const M=MENUS.find(m=>m[0]===menuOf(tab)); if(!M) return "";
   const subs=mTabs(M); if(subs.length<2) return "";
@@ -1540,7 +1543,7 @@ document.addEventListener("click",e=>{
 let tab = (location.hash||"#home").slice(1);
 if(!TABS.some(t=>t[0]===tab)) tab="home";
 
-const APP_BUILD="2.14.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
+const APP_BUILD="2.15.0";   // نسخه‌ی اپ؛ همین عدد روی APK هم می‌نشیند (patch-android.js)
 const COLS=["sheets","opeval","avail","machines","tasks","prod","check","ticks","rem","faults","log","trips","fuel","tires","stops","mixes","batches","calib","counts","receipts","reports","incidents","looks","contacts","sms","att","washes","jobs","pumpjobs","norms","scores","parts","returns","opprod","silos","smsSeg","cases","verif","aiLog","lex","pdocs","msum","users","ulog","tcheck","xdisc","chat","leaves"];
 const S={sheets:[],opeval:[],avail:[],machines:[],tasks:[],prod:[],check:[],ticks:[],rem:[],faults:[],log:[],trips:[],fuel:[],tires:[],stops:[],mixes:[],batches:[],calib:[],counts:[],receipts:[],reports:[],incidents:[],looks:[],contacts:[],sms:[],att:[],washes:[],jobs:[],pumpjobs:[],norms:[],scores:[],parts:[],returns:[],opprod:[],silos:[],smsSeg:[],cases:[],verif:[],aiLog:[],lex:[],pdocs:[],msum:[],users:[],ulog:[],tcheck:[],xdisc:[],chat:[],leaves:[]};
 let DB=null, SAMPLE=null, ready=false;
@@ -5071,15 +5074,27 @@ function vAvailToday(T){ const MD=new Set(domMach().map(m=>m.id)), L=availM().fi
   const nR=rows.filter(x=>x.r&&x.r.k==="ready").length, nSet=rows.filter(x=>x.r).length;
   const abs=rows.filter(x=>x.r&&(x.r.k==="absent"||x.r.k==="leave"));
   const openF=domFaults().filter(x=>x.status!=="fixed");
-  return `<div class="card" id="availToday"><h3>آمادگی ماشین‌آلات ${T===todayISO()?"امروز":jal(T)}</h3>
-   <div class="m">${fa(nR)} آماده از ${fa(L.length)} دستگاه${nSet<L.length?` • ${fa(L.length-nSet)} دستگاه هنوز علامت نخورده`:""}</div>
+  /* پیش از این هر روز باید تک‌تک دستگاه‌ها علامت می‌خوردند. حالت معمول
+     این است که تقریباً همه آماده‌اند، پس یک دکمه همه‌ی علامت‌نخورده‌ها را
+     آماده می‌کند و فقط استثناها دستی عوض می‌شوند. در حالت ساده فهرست
+     بلند هم جمع است تا صفحه‌ی روزانه کوتاه بماند. */
+  const un=L.length-nSet;
+  const head=`<div class="m">${fa(nR)} آماده از ${fa(L.length)} دستگاه${un?` • ${fa(un)} هنوز علامت نخورده`:""}</div>
+   ${un?`<div class="row" style="margin-top:8px"><button class="primary" data-avall="${T}">همه آماده‌اند (${fa(un)} دستگاه)</button></div>`:""}`;
+  const body=`
    <div class="note" style="margin-top:6px">غیبت فقط از همین فهرست ثبت می‌شود: هر دستگاهی که راننده‌اش نیامده را «غیبت راننده» بزن تا در پرونده‌ی همان راننده بنشیند.</div>
    ${SEC_K.filter(k=>rows.some(x=>secByType(x.m.type)===k)).map(k=>{const G=rows.filter(x=>secByType(x.m.type)===k);
      return `<details ${G.length<=14?"open":""} style="margin-top:8px"><summary><b>${secN(k)}</b> (${fa(G.filter(x=>x.r&&x.r.k==="ready").length)} آماده از ${fa(G.length)})</summary>
       ${G.map(x=>`<div class="attrow"><div class="t">${esc(x.m.name)} <span class="m" style="font-weight:400">${esc((drvOfMach(x.m.id)||{}).name||x.m.driver||"بدون راننده ثبت‌شده")}</span></div>
         <select data-avst="${esc(x.code)}|${T}">${["" ].concat(AV_ORDER).map(o=>`<option value="${o}" ${(x.r&&x.r.k)===o||(!x.r&&!o)?"selected":""}>${o?AV_TXT[o]:"— ثبت نشده"}</option>`).join("")}</select></div>`).join("")}</details>`;}).join("")}
    ${abs.length?`<div class="note" style="margin-top:8px;color:var(--bad)">غیبت/مرخصی ثبت‌شده‌ی امروز: ${abs.map(x=>esc(((drvOfMach(x.m.id)||{}).name)||x.m.name)).join("، ")}</div>`:""}
-   ${openF.length?`<div class="row" style="margin-top:9px"><button class="primary" data-fxday="${T}">بستن خرابی‌های برطرف‌شده (${fa(openF.length)} باز)</button></div>`:""}</div>`; }
+   ${openF.length?`<div class="row" style="margin-top:9px"><button class="primary" data-fxday="${T}">بستن خرابی‌های برطرف‌شده (${fa(openF.length)} باز)</button></div>`:""}`;
+  /* در حالت ساده خلاصه و دکمه‌ی انبوه بیرون‌اند و فهرست بلند بسته،
+     تا کار معمول یک ضربه باشد و فهرست فقط برای استثناها باز شود. */
+  return smpOn()
+   ? `<div class="card" id="availToday"><h3>آمادگی ماشین‌آلات ${T===todayISO()?"امروز":jal(T)}</h3>${head}
+       <details style="margin-top:9px"><summary><b>تغییر تک‌تک دستگاه‌ها</b> <span class="m">(${fa(L.length)} دستگاه)</span></summary>${body}</details></div>`
+   : `<div class="card" id="availToday"><h3>آمادگی ماشین‌آلات ${T===todayISO()?"امروز":jal(T)}</h3>${head}${body}</div>`; }
 
 /* ---------- کارگران محوطه و کارواش ---------- */
 const ROLES=["راننده","سرشوفر","کارگر محوطه","کارواش","اپراتور بچینگ","کارگر بچینگ","تعمیرکار","سرپرست کارخانه","دستیار سرپرست کارگاه","مدیریت کارخانه","اپراتور / سایر"];
@@ -10180,6 +10195,12 @@ let PLANT_TABS=[];
 
 /* ---- چیپ‌های دسترسی سریع: آیکن خطی، بدون شکلک ---- */
 const PQ_IC={
+ /* چهار کلید نبود و همه به آیکون پیش‌فرض می‌افتادند، پس در «بیشتر»
+    چند بخش یک شکل دیده می‌شدند. */
+ perf: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+ mrep: '<path d="M8 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-2M9 3h6v3H9zM8 12h8M8 16h5"/>',
+ chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/>',
+ leave:'<path d="M8 3v3M16 3v3M4 9h16M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM9 14l2 2 4-4"/>',
  today:'<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
  batch:'<path d="M6 3h12M7 3v6l-2 3v9h14v-9l-2-3V3M5 16h14"/>',
  mach: '<path d="M14.7 6.3a4 4 0 0 0 5 5L21 21H3l9.7-9.7a4 4 0 0 1 2-4.9z"/>',
@@ -10223,22 +10244,28 @@ const PQ_SIMPLE=[["sms","صف تأیید","sms"],["imp","ورود از فایل"
   ["today","امروز","today"],["rep","گزارش‌ها","rep"]];
 const pqIcon=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${PQ_IC[k]||PQ_IC.mach}</svg>`;
 function plantChips(){
-  return (smpOn()?PQ_SIMPLE:PQ_LIST).filter(([t])=>canTab(t)&&(typeof inCurDom!=="function"||inCurDom(t)))
+  /* در حالت ساده این ردیف تکرار نوار پایین بود، پس نشان داده نمی‌شود:
+     یک صفحه، یک راه. در حالت کامل سر جایش است. */
+  if(smpOn()) return "";
+  return PQ_LIST.filter(([t])=>canTab(t)&&(typeof inCurDom!=="function"||inCurDom(t)))
    .map(([t,n,ic])=>`<button class="pq" data-tab="${t}">${pqIcon(ic)}<span>${n}</span></button>`).join("");
 }
 /* ---- نوار پایین صفحه‌ی اصلی ---- */
 function homeBar(){
   const it=[`<button class="hb on" data-tab="home">${pqIcon("home")}<span>خانه</span></button>`];
   if(smpOn()){
-    if(canTab("sms"))   it.push(`<button class="hb" data-tab="sms">${pqIcon("sms")}<span>صف تأیید</span></button>`);
-    if(canTab("today")) it.push(`<button class="hb mid" data-tab="today">${pqIcon("plus")}<span>امروز</span></button>`);
-    if(canTab("rep"))   it.push(`<button class="hb" data-tab="rep">${pqIcon("rep")}<span>گزارش‌ها</span></button>`);
+    /* حالت ساده = چهار مقصد و بس. «کارها» صف تأیید و جاافتاده‌ها را
+       با هم دارد، و گزارش مستقیم همان ماهانهٔ جامع است. بقیهٔ اپ
+       دست‌نخورده زیر «بیشتر» می‌ماند. */
+    if(canTab("today")) it.push(`<button class="hb mid" data-tab="today">${pqIcon("plus")}<span>کارها</span></button>`);
+    if(canTab("mrep"))      it.push(`<button class="hb" data-tab="mrep">${pqIcon("rep")}<span>ماهانه</span></button>`);
+    else if(canTab("rep"))  it.push(`<button class="hb" data-tab="rep">${pqIcon("rep")}<span>گزارش</span></button>`);
   }else{
   if(canTab("mach"))  it.push(`<button class="hb" data-tab="mach">${pqIcon("mach")}<span>ماشین‌آلات</span></button>`);
   if(canTab("today")) it.push(`<button class="hb mid" data-tab="today">${pqIcon("plus")}<span>امروز</span></button>`);
   if(canTab("batch")) it.push(`<button class="hb" data-tab="batch">${pqIcon("batch")}<span>بچینگ</span></button>`);
   }
-  if(canTab("secs"))  it.push(`<button class="hb" data-tab="secs">${pqIcon("menu")}<span>بخش‌ها</span></button>`);
+  if(canTab("secs"))  it.push(`<button class="hb" data-tab="secs">${pqIcon("menu")}<span>${smpOn()?"بیشتر":"بخش‌ها"}</span></button>`);
   return `<div class="nvbar">${it.join("")}</div>`;
 }
 
@@ -10499,13 +10526,18 @@ function vSecs(){
     ["rep","گزارش‌های مدیریتی","rep","generalReports"],
     ["dash","داشبورد و هشدارها","dash",null]
   ].filter(x=>canTab(x[0])).map(([t,l,ic,rid])=>`<button ${rid?`data-plant="${rid}"`:`data-tab="${t}"`}>${pqIcon(ic)}${l}</button>`).join("");
-  const onPlant=new Set(PLANT_TABS);
-  ["rep","dash","home","my","secs"].forEach(t=>onPlant.add(t));
-  MENUS.forEach(mn=>{const ts=mTabs(mn).map(t=>t[0]); if(ts.some(t=>onPlant.has(t))) ts.forEach(t=>onPlant.add(t));});
+  /* فقط خودِ تبی که روی عکس کارخانه هست کنار می‌رود، نه کل منوی آن.
+     پیش از این چون «امروز» روی عکس بود، «عملکرد» و «چک‌لیست» هم با
+     منویش حذف می‌شدند و هیچ راهی به آنها نمی‌ماند. */
+  /* «بیشتر» فهرست کامل است، نه باقی‌مانده: هر بخش باید یک راه متنی
+     داشته باشد. عکس کارخانه راه سریع است، نه تنها راه — کسی که دنبال
+     «ماشین‌آلات» می‌گردد نباید مجبور باشد بداند کامیون روی عکس را بزند.
+     فقط مقصدهای خود نوار پایین و میان‌برهای بالا تکرار نمی‌شوند. */
+  const onPlant=new Set(["rep","dash","home","secs","today","my"]);
   const more=TABS.filter(([k])=>!onPlant.has(k)&&canTab(k))
     .map(([k,n])=>`<button data-tab="${k}">${pqIcon(k)}${esc(n)}</button>`).join("");
   return `${quick?`<div class="card"><h3>دسترسی سریع</h3><div class="plant-quick more">${quick}</div></div>`:""}
-    ${more?`<div class="card"><h3>بقیه بخش‌ها</h3><div class="plant-quick more">${more}</div></div>`:""}
+    ${more?`<div class="card"><h3>${smpOn()?"همه بخش‌ها":"بقیه بخش‌ها"}</h3><div class="plant-quick more">${more}</div></div>`:""}
     <div class="card"><h3>نمای کلی کارخانه</h3><div class="note">اطلاعات این بخش‌ها از سوابق ثبت‌شده در نرم‌افزار خوانده می‌شود. برای ورود مستقیم، روی خودِ سیلو یا خودرو در صفحه اصلی بزنید.</div></div>
     <div class="fab-gap"></div>`;
 }
@@ -10721,6 +10753,15 @@ document.addEventListener("click",async e=>{
   if(b.dataset.closeb){ document.getElementById("remBanner").innerHTML=""; return; }
   if(b.dataset.fxseen){ faultSeen=openFaults().map(f=>f.id); LS.set("faultSeen",faultSeen); faultAlarm(); return; }
   if(b.dataset.fxopen){ faultCloseModal(todayISO()); return; }
+  if(b.dataset.avall){ const T=b.dataset.avall;
+    /* فقط علامت‌نخورده‌ها را آماده می‌کند؛ هرچه قبلاً دستی علامت خورده
+       (غیبت، تعمیر، مرخصی) دست نمی‌خورد. */
+    const MD=new Set(domMach().map(m=>m.id));
+    const L=availM().filter(m=>MD.has(m.id)&&!availOf(String(m.code||m.name),T));
+    if(!L.length) return;
+    if(!confirm(`${fa(L.length)} دستگاهِ علامت‌نخورده «آماده» ثبت شود؟ دستگاه‌هایی که قبلاً علامت خورده‌اند دست نمی‌خورند.`)) return;
+    for(const m of L) await availSet(String(m.code||m.name)+"|"+T,"ready");
+    render(); toast(`${fa(L.length)} دستگاه آماده ثبت شد`); return; }
   if(b.dataset.fxday){ faultCloseModal(b.dataset.fxday); return; }
   if(b.dataset.fxsave){ await faultCloseSave(b.dataset.fxsave); return; }
 
@@ -13468,25 +13509,47 @@ function tdFullForms(T,Y,tile,pend){ return `
 `; }
 /* حالت ساده: صف تأیید در صدر، فرم‌های اضطراری جلوی چشم، بقیه یک کلیک آن‌طرف‌تر. */
 function tdSimpleForms(T,Y,tile,pend){
+  /* صفحهٔ «کارها» — سه کارت، به ترتیب اولویت کار روزانه:
+       ۱. چه چیزی منتظر تأیید است،
+       ۲. چه چیزی جا افتاده و باید کامل شود (ثبت دستی یا ورود از فایل)،
+       ۳. فرم‌هایی که خودت اضطراری علامت زده‌ای.
+     بقیهٔ راه‌های ورود و بقیهٔ فرم‌ها جمع‌شده‌اند تا باز شوند، نه حذف. */
   const keep=smpForms();
   const dOf=k=>SK[k].mon?lastMonEnd():(SK[k].lag?Y:T);
   const rest=SK_TODAY.filter(k=>keep.indexOf(k)<0&&WCHK.indexOf(k)<0);
+  /* «ناقص» و «منتظر» هر دو یعنی کامل نشده. اگر فقط یکی را می‌گرفتیم،
+     کارت «جا افتاده» می‌گفت چیزی نیست و درست زیرش فرمِ ناقص دیده می‌شد. */
+  const inc=k=>["miss","part","warn"].indexOf(tdTile(k,dOf(k)).st)>=0;
+  const nag=SK_TODAY.filter(k=>!SK[k].week&&!SK[k].mon&&SK_NONAG.indexOf(k)<0&&skUsed(k));
+  const gone=SK_TODAY.filter(k=>(keep.indexOf(k)>=0||nag.indexOf(k)>=0)&&inc(k));
   return `
   <div class="card" style="border-inline-start:1px solid ${pend?"var(--due)":"var(--ok)"}">
-    <h3>صف تأیید — کار روزانه</h3>
-    <div class="note">داده از پیامک پرسنل، فایل اکسل و ربات بله می‌آید؛ کار تو تأیید آن است. ورود دستی فقط برای چیزی که نرسیده.</div>
-    <div class="row" style="margin-top:8px;gap:6px">
-      <button class="${pend?"primary":"ghost"}" data-tab="sms"><svg class=ic><use href=#i-mail /></svg>️ پیامک‌های بررسی‌نشده${pend?" ("+fa(pend)+")":" — چیزی نمانده"}</button>
-      <button class="ghost" data-tab="imp"><svg class=ic><use href=#i-file /></svg> ورود از فایل</button>
+    <h3>منتظر تأیید</h3>
+    ${pend?`<div class="note">داده از پیامک پرسنل، فایل و ربات می‌آید؛ کار تو فقط تأیید آن است.</div>
+      <div class="row" style="margin-top:8px"><button class="primary" data-tab="sms"><svg class=ic><use href=#i-mail /></svg> بررسی ${fa(pend)} پیامک</button></div>`
+     :`<div class="empty">چیزی منتظر تأیید نیست</div>`}</div>
+
+  <div class="card" style="border-inline-start:1px solid ${gone.length?"var(--due)":"var(--ok)"}">
+    <h3>جا افتاده${gone.length?` <span class="tag due">${fa(gone.length)}</span>`:""}</h3>
+    ${gone.length?`<div class="note">این‌ها هنوز نرسیده‌اند. هرکدام را یا دستی ثبت کن یا از فایل وارد کن.</div>
+      <div class="tdgrid" style="margin-top:8px">${gone.map(k=>tile(k,dOf(k))).join("")}</div>
+      <div class="row" style="margin-top:9px">
+        <button class="ghost" data-tab="imp"><svg class=ic><use href=#i-file /></svg> ورود از فایل</button>
+        <button class="ghost" data-td="tmpl"><svg class=ic><use href=#i-book /></svg> گرفتن قالب خالی</button></div>`
+     :`<div class="empty">چیزی جا نیفتاده — همهٔ ورودی‌های این روز رسیده</div>`}</div>
+
+  ${(()=>{const q=keep.filter(k=>gone.indexOf(k)<0); return q.length?`<div class="card"><h3>ثبت سریع</h3>
+    <div class="note">فرم‌هایی که خودت همیشه‌دم‌دست علامت زده‌ای. فهرستشان در تنظیمات ← «حالت ساده» عوض می‌شود.</div>
+    <div class="row" style="margin-top:8px">${q.map(k=>
+      `<button class="ghost" data-td="open" data-k="${k}" data-d="${dOf(k)}">${SK[k].ic} ${esc(SK[k].t)}</button>`).join("")}</div></div>`:"";})()}
+
+  <details class="card"><summary><b>راه‌های دیگر ورود</b> <span class="m">(اکسل، قالب، برنامه بار)</span></summary>
+    <div class="row" style="margin-top:9px">
       <button class="ghost" data-td="xls"><svg class=ic><use href=#i-down /></svg> فایل اکسل روزانه</button>
-      <button class="ghost" data-td="tmpl"><svg class=ic><use href=#i-book /></svg> گرفتن قالب خالی</button>
       <button class="ghost" data-td="tmin"><svg class=ic><use href=#i-down /></svg> ورود یک‌مرحله‌ای از قالب</button>
       <button class="ghost" data-td="planf"><svg class=ic><use href=#i-clip /></svg> برنامه بار (PDF)</button>
-      <button class="ghost" data-td="plant"><svg class=ic><use href=#i-pencil /></svg> برنامه بار (متن پیام)</button>
-    </div></div>
-  <div class="card"><h3>فرم‌های اضطراری</h3>
-    <div class="note">فقط همین‌ها هر روز جلوی چشم‌اند. فهرستشان در تنظیمات ← «حالت ساده» عوض می‌شود.</div>
-    <div class="tdgrid" style="margin-top:8px">${keep.length?keep.map(k=>tile(k,dOf(k))).join(""):`<div class="empty">هیچ فرمی اضطراری علامت نخورده</div>`}</div></div>
+      <button class="ghost" data-td="plant"><svg class=ic><use href=#i-pencil /></svg> برنامه بار (متن پیام)</button></div></details>
+
   <details class="card"><summary><b>همه فرم‌ها</b> <span class="m">(${fa(rest.length)} فرم — هر وقت لازم شد)</span></summary>
     <div class="note" style="margin-top:8px">هیچ‌کدام حذف نشده‌اند. اگر فرمی را هر روز لازم داری، در تنظیمات اضطراری علامتش بزن.</div>
     <div class="tdgrid" style="margin-top:8px">${rest.map(k=>tile(k,dOf(k))).join("")}${WCHK.every(k=>keep.indexOf(k)<0)?wchkTile(T):""}</div></details>`;
@@ -13498,7 +13561,7 @@ function vToday(){ const T=tdDay||todayISO(), Y=addDays(T,-1);
   const miss=SK_TODAY.filter(k=>!SK[k].week&&!SK[k].mon&&SK_NONAG.indexOf(k)<0&&skUsed(k)&&["miss"].includes(tdTile(k,SK[k].lag?Y:T).st)).length;
   const st0=startISO(), early=st0&&T<st0;
   return `<div class="card tdhead">
-    <div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">ورودی‌های ${T===todayISO()?"امروز":jal(T)}</h2>
+    <div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">${smpOn()?(T===todayISO()?"کارهای امروز":"کارهای "+jal(T)):"ورودی‌های "+(T===todayISO()?"امروز":jal(T))}</h2>
       <div class="m">${miss?fa(miss)+" ورودی هنوز نرسیده":"همه‌ی ورودی‌های اصلی رسیده"}${pend?` • ${fa(pend)} پیامک بررسی‌نشده`:""}</div></div>
       <div class="row" style="gap:6px"><button class="ghost" data-td="day" data-v="-1">◀ روز قبل</button>${T!==todayISO()?`<button class="ghost" data-td="day" data-v="0">امروز</button>`:""}<button class="ghost" data-td="day" data-v="1">روز بعد ▶</button></div></div>
     <div class="tdbig">
@@ -18762,7 +18825,7 @@ render(); load();
   (async function(){
     for(let i=0;i<60 && typeof TABS==="undefined";i++) await new Promise(r=>setTimeout(r,200));
     if(typeof TABS==="undefined") return;
-    if(!TABS.some(t=>t[0]==="secs")) TABS.push(["secs","بخش‌ها"]);
+    if(!TABS.some(t=>t[0]==="secs")) TABS.push(["secs",(typeof smpOn==="function"&&smpOn())?"بیشتر":"بخش‌ها"]);
     if(typeof UROLES!=="undefined") for(const r of ["manager","boss"]){
       const R=UROLES[r]; if(R&&Array.isArray(R.tabs)&&R.tabs.indexOf("secs")<0) R.tabs.push("secs");
     }
